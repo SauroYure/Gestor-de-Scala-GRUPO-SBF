@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getShiftsForMonth, getEmployees, saveOrUpdateShift } from '@/lib/dbService';
+import { validateCLTCompliance } from '@/lib/cltValidator';
+import { ShiftStatus } from '@/lib/types';
+import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: NextRequest) {
+  const auth = requireSession(request);
+  if (auth.response) return auth.response;
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const now = new Date();
+    const year = parseInt(searchParams.get('year') || String(now.getFullYear()), 10);
+    const month = parseInt(searchParams.get('month') || String(now.getMonth() + 1), 10);
+    const storeId = resolveAuthorizedStoreId(auth.user, searchParams.get('storeId'));
+    const departmentId = searchParams.get('departmentId') || undefined;
+
+    const employees = await getEmployees(storeId, departmentId);
+    const shifts = await getShiftsForMonth(year, month, storeId, departmentId);
+    const complianceReport = validateCLTCompliance(employees, shifts);
+
+    return NextResponse.json({
+      year,
+      month,
+      storeId,
+      departmentId,
+      employees,
+      shifts,
+      complianceReport
+    });
+  } catch (error) {
+    console.error('Erro na rota GET /api/schedule:', error);
+    return NextResponse.json(
+      { error: 'Erro ao buscar dados da escala' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const auth = requireSession(request);
+  if (auth.response) return auth.response;
+
+  try {
+    const body = await request.json();
+    const { employeeId, date, status, notes, year, month, storeId, departmentId } = body;
+
+    if (!employeeId || !date || !status) {
+      return NextResponse.json(
+        { error: 'Parâmetros employeeId, date e status são obrigatórios' },
+        { status: 400 }
+      );
+    }
+
+    const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId);
+
+    if (auth.user.role !== 'SUPER_ADMIN') {
+      const storeEmployees = await getEmployees(authorizedStoreId);
+      const belongsToStore = storeEmployees.some((e) => e.id === employeeId);
+      if (!belongsToStore) {
+        return NextResponse.json(
+          { error: 'Você só pode alterar turnos de colaboradores da sua própria loja.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const updatedShift = await saveOrUpdateShift(
+      employeeId,
+      date,
+      status as ShiftStatus,
+      notes
+    );
+
+    let complianceReport = null;
+    if (year && month) {
+      const employees = await getEmployees(authorizedStoreId, departmentId);
+      const shifts = await getShiftsForMonth(year, month, authorizedStoreId, departmentId);
+      complianceReport = validateCLTCompliance(employees, shifts);
+    }
+
+    return NextResponse.json({
+      success: true,
+      shift: updatedShift,
+      complianceReport
+    });
+  } catch (error) {
+    console.error('Erro na rota POST /api/schedule:', error);
+    return NextResponse.json(
+      { error: 'Erro ao atualizar turno da escala' },
+      { status: 500 }
+    );
+  }
+}

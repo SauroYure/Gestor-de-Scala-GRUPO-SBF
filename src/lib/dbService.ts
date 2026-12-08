@@ -1,0 +1,867 @@
+import { prisma } from './prisma';
+import { DepartmentInfo, EmployeeInfo, ShiftEntry, ShiftStatus, StoreInfo, ScheduleRegime } from './types';
+import { ShiftStatus as PrismaShiftStatus } from '@prisma/client';
+import {
+  getPersistedStores,
+  savePersistedStores,
+  getPersistedDepartments,
+  savePersistedDepartments,
+  getPersistedEmployees,
+  savePersistedEmployees,
+  getPersistedShifts,
+  savePersistedShifts
+} from './fileStorage';
+
+let dbAvailableCache: boolean | null = null;
+let lastDbCheck = 0;
+const DB_CHECK_INTERVAL_MS = 60000; // revalida a cada 60s
+
+/**
+ * Verifica se a conexão com o banco Prisma está disponível com cache e timeout rápido
+ */
+async function isDbAvailable(): Promise<boolean> {
+  const now = Date.now();
+  if (dbAvailableCache !== null && now - lastDbCheck < DB_CHECK_INTERVAL_MS) {
+    return dbAvailableCache;
+  }
+  try {
+    const checkPromise = prisma.$queryRaw`SELECT 1`;
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('db-timeout')), 1000)
+    );
+    await Promise.race([checkPromise, timeoutPromise]);
+    dbAvailableCache = true;
+    lastDbCheck = now;
+    return true;
+  } catch {
+    dbAvailableCache = false;
+    lastDbCheck = now;
+    return false;
+  }
+}
+
+function resolveSecondOffDay(pref1: number, second?: number | null): number {
+  if (second !== undefined && second !== null && second !== pref1) {
+    return second;
+  }
+  return pref1 === 0 ? 6 : 0;
+}
+
+// --- GERENCIAMENTO DE LOJAS / FILIAIS (PERSISTÊNCIA PERMANENTE EM ARQUIVO / BANCO) ---
+
+export async function getStores(): Promise<StoreInfo[]> {
+  if (await isDbAvailable()) {
+    try {
+      const stores = await (prisma as any).store.findMany({
+        orderBy: { name: 'asc' },
+        include: { _count: { select: { employees: true, departments: true } } }
+      });
+      if (stores && stores.length > 0) {
+        return stores.map((s: any) => ({
+          id: s.id,
+          code: s.code,
+          name: s.name,
+          brand: s.brand,
+          city: s.city,
+          departmentsCount: s._count?.departments || 0,
+          employeesCount: s._count?.employees || 0
+        }));
+      }
+    } catch (e) {
+      console.warn('Erro ao consultar lojas no Prisma, usando arquivo permanente:', e);
+    }
+  }
+
+  // Fallback e armazenamento permanente em arquivo (data/app_database.json)
+  const stores = getPersistedStores();
+  const depts = getPersistedDepartments();
+  const emps = getPersistedEmployees();
+
+  return stores.map((s) => ({
+    ...s,
+    departmentsCount: depts.filter((d) => d.storeId === s.id).length,
+    employeesCount: emps.filter((e) => e.storeId === s.id).length
+  }));
+}
+
+export async function getStoreById(id: string): Promise<StoreInfo | null> {
+  const stores = await getStores();
+  return stores.find((s) => s.id === id) || null;
+}
+
+export async function createStore(data: {
+  code: string;
+  name: string;
+  brand?: 'Centauro' | 'Nike' | 'Fisia' | 'Grupo SBF';
+  city?: string;
+}): Promise<StoreInfo> {
+  const brand = data.brand || 'Centauro';
+  const city = data.city || 'São Paulo - SP';
+  const newStore: StoreInfo = {
+    id: `store-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    code: data.code.trim().toUpperCase(),
+    name: data.name.trim(),
+    brand,
+    city
+  };
+
+  if (await isDbAvailable()) {
+    try {
+      const created = await (prisma as any).store.create({
+        data: {
+          code: newStore.code,
+          name: newStore.name,
+          brand: newStore.brand,
+          city: newStore.city,
+          departments: {
+            create: [
+              { name: 'Vendas & Atendimento' },
+              { name: 'Calçados' },
+              { name: 'Caixa & Frente de Loja' },
+              { name: 'Estoque & Operações' }
+            ]
+          }
+        }
+      });
+      newStore.id = created.id;
+    } catch (e) {
+      console.warn('Erro ao criar loja no Prisma, salvando em arquivo permanente:', e);
+    }
+  }
+
+  // Gravação permanente em disco
+  const stores = getPersistedStores();
+  stores.push(newStore);
+  savePersistedStores(stores);
+
+  // Criar setores padrão para a nova loja e gravar em disco
+  const depts = getPersistedDepartments();
+  const baseTs = Date.now();
+  depts.push(
+    { id: `dept-${baseTs}-1`, name: 'Vendas & Atendimento', storeId: newStore.id },
+    {
+      id: `dept-${baseTs}-calcados`,
+      name: 'Calçados',
+      storeId: newStore.id,
+      leaderName: 'Líder de Calçados',
+      defaultEntryTime: '10:00',
+      defaultBreakTime: '14:00 - 15:00',
+      defaultExitTime: '19:48'
+    },
+    { id: `dept-${baseTs}-2`, name: 'Caixa & Frente de Loja', storeId: newStore.id },
+    { id: `dept-${baseTs}-3`, name: 'Estoque & Operações', storeId: newStore.id }
+  );
+  savePersistedDepartments(depts);
+
+  return newStore;
+}
+
+// --- GERENCIAMENTO DE DEPARTAMENTOS / SETORES ---
+
+export async function getDepartments(storeId?: string): Promise<DepartmentInfo[]> {
+  if (await isDbAvailable()) {
+    try {
+      const depts = await prisma.department.findMany({
+        where: storeId ? ({ storeId } as any) : undefined,
+        orderBy: { name: 'asc' },
+        include: { employees: true }
+      });
+      if (depts.length > 0) {
+        return depts.map((d: any) => ({
+          id: d.id,
+          name: d.name,
+          storeId: d.storeId,
+          employees: d.employees.map((e: any) => {
+            const pref1 = e.preferredWeekdayOff ?? 0;
+            return {
+              id: e.id,
+              matricula: e.matricula,
+              name: e.name,
+              role: e.role,
+              storeId: e.storeId,
+              departmentId: e.departmentId,
+              regime: '5x2' as ScheduleRegime,
+              consecutiveSundays: e.consecutiveSundays,
+              currentWorkStreak: e.currentWorkStreak,
+              preferredWeekdayOff: pref1,
+              secondPreferredWeekdayOff: resolveSecondOffDay(pref1, e.secondPreferredWeekdayOff)
+            };
+          })
+        }));
+      }
+    } catch (e) {
+      console.warn('Erro ao consultar departamentos via Prisma, usando arquivo permanente:', e);
+    }
+  }
+
+  const depts = getPersistedDepartments();
+  if (storeId) {
+    return depts.filter((d) => d.storeId === storeId);
+  }
+  return depts;
+}
+
+export async function createDepartment(data: {
+  name: string;
+  storeId: string;
+  leaderName?: string | null;
+  defaultEntryTime?: string | null;
+  defaultBreakTime?: string | null;
+  defaultExitTime?: string | null;
+}): Promise<DepartmentInfo> {
+  const newDept: DepartmentInfo = {
+    id: `dept-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: data.name.trim(),
+    storeId: data.storeId,
+    leaderName: data.leaderName?.trim() || null,
+    defaultEntryTime: data.defaultEntryTime?.trim() || null,
+    defaultBreakTime: data.defaultBreakTime?.trim() || null,
+    defaultExitTime: data.defaultExitTime?.trim() || null
+  };
+
+  if (await isDbAvailable()) {
+    try {
+      const created = await prisma.department.create({
+        data: {
+          name: newDept.name,
+          storeId: newDept.storeId
+        }
+      });
+      newDept.id = created.id;
+    } catch (e) {
+      console.warn('Erro ao criar departamento no Prisma, salvando em arquivo permanente:', e);
+    }
+  }
+
+  const depts = getPersistedDepartments();
+  depts.push(newDept);
+  savePersistedDepartments(depts);
+  return newDept;
+}
+
+export async function updateDepartment(
+  id: string,
+  data: Partial<{
+    name: string;
+    leaderName: string | null;
+    defaultEntryTime: string | null;
+    defaultBreakTime: string | null;
+    defaultExitTime: string | null;
+  }>,
+  options?: {
+    memberIds?: string[];
+    applyHoursToMembers?: boolean;
+  }
+): Promise<DepartmentInfo | null> {
+  const depts = getPersistedDepartments();
+  const idx = depts.findIndex((d) => d.id === id);
+  if (idx === -1) return null;
+
+  const current = depts[idx];
+  const updated: DepartmentInfo = {
+    ...current,
+    name: data.name !== undefined && data.name.trim() ? data.name.trim() : current.name,
+    leaderName:
+      data.leaderName !== undefined ? (data.leaderName ? data.leaderName.trim() : null) : current.leaderName,
+    defaultEntryTime:
+      data.defaultEntryTime !== undefined
+        ? data.defaultEntryTime
+          ? data.defaultEntryTime.trim()
+          : null
+        : current.defaultEntryTime,
+    defaultBreakTime:
+      data.defaultBreakTime !== undefined
+        ? data.defaultBreakTime
+          ? data.defaultBreakTime.trim()
+          : null
+        : current.defaultBreakTime,
+    defaultExitTime:
+      data.defaultExitTime !== undefined
+        ? data.defaultExitTime
+          ? data.defaultExitTime.trim()
+          : null
+        : current.defaultExitTime
+  };
+
+  depts[idx] = updated;
+  savePersistedDepartments(depts);
+
+  // Atualizar nome do departamento e vínculo dos colaboradores desta loja
+  const emps = getPersistedEmployees();
+  let empsChanged = false;
+
+  if (options?.memberIds && Array.isArray(options.memberIds)) {
+    const memberSet = new Set(options.memberIds);
+    // Fallback para colaboradores removidos deste time: primeiro outro time da mesma loja
+    const fallbackDept = depts.find((d) => d.storeId === updated.storeId && d.id !== updated.id);
+
+    for (let i = 0; i < emps.length; i++) {
+      const emp = emps[i];
+      if (emp.storeId !== updated.storeId) continue;
+
+      if (memberSet.has(emp.id)) {
+        const nextEmp: EmployeeInfo = {
+          ...emp,
+          departmentId: updated.id,
+          departmentName: updated.name
+        };
+        if (options.applyHoursToMembers) {
+          if (updated.defaultEntryTime) nextEmp.entryTime = updated.defaultEntryTime;
+          if (updated.defaultBreakTime) nextEmp.breakTime = updated.defaultBreakTime;
+          if (updated.defaultExitTime) nextEmp.exitTime = updated.defaultExitTime;
+        }
+        emps[i] = nextEmp;
+        empsChanged = true;
+      } else if (emp.departmentId === updated.id && fallbackDept) {
+        emps[i] = {
+          ...emp,
+          departmentId: fallbackDept.id,
+          departmentName: fallbackDept.name
+        };
+        empsChanged = true;
+      }
+    }
+  } else {
+    // Apenas sincronizar o nome do time nos colaboradores já vinculados
+    for (let i = 0; i < emps.length; i++) {
+      if (emps[i].departmentId === updated.id && emps[i].departmentName !== updated.name) {
+        emps[i] = { ...emps[i], departmentName: updated.name };
+        empsChanged = true;
+      }
+    }
+  }
+
+  if (empsChanged) {
+    savePersistedEmployees(emps);
+  }
+
+  return updated;
+}
+
+// --- GERENCIAMENTO DE COLABORADORES ---
+
+export async function getEmployees(storeId?: string, departmentId?: string): Promise<EmployeeInfo[]> {
+  if (await isDbAvailable()) {
+    try {
+      const emps = await prisma.employee.findMany({
+        where: {
+          ...(departmentId ? { departmentId } : {}),
+          ...(storeId ? ({ storeId } as any) : {})
+        },
+        include: { department: true },
+        orderBy: { name: 'asc' }
+      });
+      if (emps.length > 0) {
+        return emps.map((e: any) => {
+          const pref1 = e.preferredWeekdayOff ?? 0;
+          return {
+            id: e.id,
+            matricula: e.matricula,
+            name: e.name,
+            role: e.role,
+            storeId: e.storeId,
+            departmentId: e.departmentId,
+            departmentName: e.department.name,
+            regime: '5x2' as ScheduleRegime,
+            entryTime: e.entryTime || '08:00',
+            breakTime: e.breakTime || '12:00 - 13:00',
+            exitTime: e.exitTime || '17:48',
+            consecutiveSundays: e.consecutiveSundays,
+            currentWorkStreak: e.currentWorkStreak,
+            preferredWeekdayOff: pref1,
+            secondPreferredWeekdayOff: resolveSecondOffDay(pref1, e.secondPreferredWeekdayOff)
+          };
+        });
+      }
+    } catch (e) {
+      console.warn('Erro ao consultar colaboradores via Prisma, usando arquivo permanente:', e);
+    }
+  }
+
+  let list = getPersistedEmployees();
+  if (storeId) {
+    list = list.filter((e) => e.storeId === storeId);
+  }
+  if (departmentId) {
+    list = list.filter((e) => e.departmentId === departmentId);
+  }
+  return list.map((e) => {
+    const pref1 = e.preferredWeekdayOff ?? 0;
+    return {
+      ...e,
+      regime: '5x2' as ScheduleRegime,
+      entryTime: e.entryTime || '08:00',
+      breakTime: e.breakTime || '12:00 - 13:00',
+      exitTime: e.exitTime || '17:48',
+      preferredWeekdayOff: pref1,
+      secondPreferredWeekdayOff: resolveSecondOffDay(pref1, e.secondPreferredWeekdayOff)
+    };
+  });
+}
+
+export async function createEmployee(data: {
+  name: string;
+  matricula: string;
+  role?: string | null;
+  storeId?: string;
+  departmentId?: string;
+  regime?: ScheduleRegime;
+  entryTime?: string;
+  breakTime?: string;
+  exitTime?: string;
+  preferredWeekdayOff?: number;
+  secondPreferredWeekdayOff?: number;
+}): Promise<EmployeeInfo> {
+  const stores = getPersistedStores();
+  const depts = getPersistedDepartments();
+
+  const targetStoreId = data.storeId || stores[0]?.id || 'store-1';
+  const availableDepts = depts.filter((d) => d.storeId === targetStoreId);
+  const targetDeptId = data.departmentId || availableDepts[0]?.id || depts[0]?.id || 'dept-1';
+  const store = stores.find((s) => s.id === targetStoreId);
+  const dept = depts.find((d) => d.id === targetDeptId);
+
+  const finalRegime: ScheduleRegime = '5x2';
+  const entryTime = data.entryTime?.trim() || '08:00';
+  const breakTime = data.breakTime?.trim() || '12:00 - 13:00';
+  const exitTime = data.exitTime?.trim() || '17:48';
+  const pref1 = data.preferredWeekdayOff !== undefined ? data.preferredWeekdayOff : 0;
+  const pref2 = resolveSecondOffDay(pref1, data.secondPreferredWeekdayOff);
+
+  if (await isDbAvailable()) {
+    try {
+      const created = await (prisma.employee as any).create({
+        data: {
+          name: data.name,
+          matricula: data.matricula,
+          role: data.role || null,
+          storeId: targetStoreId,
+          departmentId: targetDeptId,
+          regime: finalRegime,
+          entryTime,
+          breakTime,
+          exitTime,
+          preferredWeekdayOff: pref1,
+          secondPreferredWeekdayOff: pref2
+        },
+        include: { department: true }
+      });
+      return {
+        id: created.id,
+        matricula: created.matricula,
+        name: created.name,
+        role: created.role,
+        storeId: created.storeId,
+        storeName: store?.name,
+        departmentId: created.departmentId,
+        departmentName: created.department?.name,
+        regime: '5x2',
+        entryTime: created.entryTime || entryTime,
+        breakTime: created.breakTime || breakTime,
+        exitTime: created.exitTime || exitTime,
+        consecutiveSundays: created.consecutiveSundays,
+        currentWorkStreak: created.currentWorkStreak,
+        preferredWeekdayOff: created.preferredWeekdayOff ?? pref1,
+        secondPreferredWeekdayOff: created.secondPreferredWeekdayOff ?? pref2
+      };
+    } catch (e) {
+      console.warn('Erro ao criar colaborador no Prisma, salvando em arquivo permanente:', e);
+    }
+  }
+
+  const emps = getPersistedEmployees();
+  const newEmp: EmployeeInfo = {
+    id: `emp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    matricula: data.matricula,
+    name: data.name,
+    role: data.role || null,
+    storeId: targetStoreId,
+    storeName: store?.name || 'Loja Principal SBF',
+    departmentId: targetDeptId,
+    departmentName: dept?.name || 'Equipe Geral',
+    regime: finalRegime,
+    entryTime,
+    breakTime,
+    exitTime,
+    preferredWeekdayOff: pref1,
+    secondPreferredWeekdayOff: pref2,
+    consecutiveSundays: 0,
+    currentWorkStreak: 0
+  };
+
+  emps.push(newEmp);
+  savePersistedEmployees(emps);
+  return newEmp;
+}
+
+export async function deleteEmployee(id: string): Promise<boolean> {
+  if (await isDbAvailable()) {
+    try {
+      await prisma.employee.delete({
+        where: { id }
+      });
+      return true;
+    } catch (e) {
+      console.warn('Erro ao deletar colaborador no Prisma, removendo de arquivo permanente:', e);
+    }
+  }
+
+  let emps = getPersistedEmployees();
+  const initialLen = emps.length;
+  emps = emps.filter((e) => e.id !== id);
+  savePersistedEmployees(emps);
+
+  const shifts = getPersistedShifts().filter((s) => s.employeeId !== id);
+  savePersistedShifts(shifts);
+
+  return emps.length < initialLen;
+}
+
+export async function updateEmployee(
+  id: string,
+  data: Partial<{
+    name: string;
+    matricula: string;
+    role: string | null;
+    storeId: string;
+    departmentId: string;
+    regime: ScheduleRegime;
+    entryTime: string;
+    breakTime: string;
+    exitTime: string;
+    preferredWeekdayOff: number;
+    secondPreferredWeekdayOff: number;
+  }>
+): Promise<EmployeeInfo | null> {
+  if (await isDbAvailable()) {
+    try {
+      const updateData: any = {
+        name: data.name,
+        matricula: data.matricula,
+        role: data.role,
+        storeId: data.storeId,
+        departmentId: data.departmentId,
+        regime: '5x2',
+        preferredWeekdayOff: data.preferredWeekdayOff,
+        secondPreferredWeekdayOff: data.secondPreferredWeekdayOff
+      };
+      if (data.entryTime !== undefined) updateData.entryTime = data.entryTime;
+      if (data.breakTime !== undefined) updateData.breakTime = data.breakTime;
+      if (data.exitTime !== undefined) updateData.exitTime = data.exitTime;
+
+      const updated = await (prisma.employee as any).update({
+        where: { id },
+        data: updateData,
+        include: { department: true }
+      });
+      const stores = getPersistedStores();
+      const store = stores.find((s) => s.id === updated.storeId);
+      const pref1 = updated.preferredWeekdayOff ?? 0;
+      return {
+        id: updated.id,
+        matricula: updated.matricula,
+        name: updated.name,
+        role: updated.role,
+        storeId: updated.storeId,
+        storeName: store?.name,
+        departmentId: updated.departmentId,
+        departmentName: updated.department?.name,
+        regime: '5x2',
+        entryTime: updated.entryTime || data.entryTime || '08:00',
+        breakTime: updated.breakTime || data.breakTime || '12:00 - 13:00',
+        exitTime: updated.exitTime || data.exitTime || '17:48',
+        consecutiveSundays: updated.consecutiveSundays,
+        currentWorkStreak: updated.currentWorkStreak,
+        preferredWeekdayOff: pref1,
+        secondPreferredWeekdayOff: resolveSecondOffDay(pref1, updated.secondPreferredWeekdayOff)
+      };
+    } catch (e) {
+      console.warn('Erro ao atualizar colaborador no Prisma, atualizando em arquivo permanente:', e);
+    }
+  }
+
+  const emps = getPersistedEmployees();
+  const index = emps.findIndex((e) => e.id === id);
+  if (index === -1) return null;
+
+  const current = emps[index];
+  const stores = getPersistedStores();
+  const depts = getPersistedDepartments();
+
+  const dept = data.departmentId
+    ? depts.find((d) => d.id === data.departmentId)
+    : undefined;
+  const store = data.storeId
+    ? stores.find((s) => s.id === data.storeId)
+    : undefined;
+
+  const nextPref1 =
+    data.preferredWeekdayOff !== undefined
+      ? data.preferredWeekdayOff
+      : current.preferredWeekdayOff ?? 0;
+  const nextPref2 = resolveSecondOffDay(
+    nextPref1,
+    data.secondPreferredWeekdayOff !== undefined
+      ? data.secondPreferredWeekdayOff
+      : current.secondPreferredWeekdayOff
+  );
+
+  const updated: EmployeeInfo = {
+    ...current,
+    name: data.name !== undefined ? data.name : current.name,
+    matricula: data.matricula !== undefined ? data.matricula : current.matricula,
+    role: data.role !== undefined ? data.role : current.role,
+    storeId: data.storeId !== undefined ? data.storeId : current.storeId,
+    storeName: store ? store.name : current.storeName,
+    departmentId: data.departmentId !== undefined ? data.departmentId : current.departmentId,
+    departmentName: dept ? dept.name : current.departmentName,
+    regime: '5x2',
+    entryTime: data.entryTime !== undefined ? data.entryTime : (current.entryTime || '08:00'),
+    breakTime: data.breakTime !== undefined ? data.breakTime : (current.breakTime || '12:00 - 13:00'),
+    exitTime: data.exitTime !== undefined ? data.exitTime : (current.exitTime || '17:48'),
+    preferredWeekdayOff: nextPref1,
+    secondPreferredWeekdayOff: nextPref2
+  };
+
+  emps[index] = updated;
+  savePersistedEmployees(emps);
+  return updated;
+}
+
+// --- GERENCIAMENTO DE TURNOS / ESCALAS ---
+
+export async function getShiftsForMonth(
+  year: number,
+  month: number,
+  storeId?: string,
+  departmentId?: string
+): Promise<ShiftEntry[]> {
+  const startDate = new Date(Date.UTC(year, month - 1, 1));
+  const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59));
+
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const startStr = `${year}-${String(month).padStart(2, '0')}-01`;
+  const endStr = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
+  if (await isDbAvailable()) {
+    try {
+      const shifts = await prisma.shiftSchedule.findMany({
+        where: {
+          date: {
+            gte: startDate,
+            lte: endDate
+          },
+          employee:
+            departmentId || storeId
+              ? {
+                ...(departmentId ? { departmentId } : {}),
+                ...(storeId ? { storeId } : {})
+              }
+              : undefined
+        },
+        include: {
+          employee: {
+            select: { id: true, name: true, departmentId: true }
+          }
+        }
+      });
+
+      if (shifts.length > 0) {
+        return shifts.map((s) => ({
+          id: s.id,
+          employeeId: s.employeeId,
+          date: s.date.toISOString().slice(0, 10),
+          status: s.status as ShiftStatus,
+          notes: s.notes
+        }));
+      }
+    } catch (e) {
+      console.warn('Erro ao consultar turnos via Prisma, usando arquivo permanente:', e);
+    }
+  }
+
+  // Filtrar shifts persistidos
+  const shifts = getPersistedShifts();
+  const emps = getPersistedEmployees();
+
+  return shifts.filter((s) => {
+    const isDateInRange = s.date >= startStr && s.date <= endStr;
+    if (!isDateInRange) return false;
+    const emp = emps.find((e) => e.id === s.employeeId);
+    if (storeId && emp?.storeId !== storeId) return false;
+    if (departmentId && emp?.departmentId !== departmentId) return false;
+    return true;
+  });
+}
+
+export async function saveOrUpdateShift(
+  employeeId: string,
+  date: string,
+  status: ShiftStatus,
+  notes?: string | null
+): Promise<ShiftEntry> {
+  const dateObj = new Date(`${date}T00:00:00.000Z`);
+
+  if (await isDbAvailable()) {
+    try {
+      const updated = await prisma.shiftSchedule.upsert({
+        where: {
+          employeeId_date: {
+            employeeId,
+            date: dateObj
+          }
+        },
+        update: {
+          status: status as PrismaShiftStatus,
+          notes
+        },
+        create: {
+          employeeId,
+          date: dateObj,
+          status: status as PrismaShiftStatus,
+          notes
+        }
+      });
+
+      return {
+        id: updated.id,
+        employeeId: updated.employeeId,
+        date: updated.date.toISOString().slice(0, 10),
+        status: updated.status as ShiftStatus,
+        notes: updated.notes
+      };
+    } catch (e) {
+      console.warn('Erro ao salvar turno no Prisma, persistindo em arquivo permanente:', e);
+    }
+  }
+
+  // Atualizar arquivo permanente (disco)
+  const shifts = getPersistedShifts();
+  const index = shifts.findIndex((s) => s.employeeId === employeeId && s.date === date);
+  const entry: ShiftEntry = {
+    id: index >= 0 ? shifts[index].id : `shift-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    employeeId,
+    date,
+    status,
+    notes
+  };
+
+  if (index >= 0) {
+    shifts[index] = entry;
+  } else {
+    shifts.push(entry);
+  }
+
+  savePersistedShifts(shifts);
+  return entry;
+}
+
+export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
+  if (await isDbAvailable()) {
+    try {
+      for (const shift of shifts) {
+        const dateObj = new Date(`${shift.date}T00:00:00.000Z`);
+        await prisma.shiftSchedule.upsert({
+          where: {
+            employeeId_date: {
+              employeeId: shift.employeeId,
+              date: dateObj
+            }
+          },
+          update: {
+            status: shift.status as PrismaShiftStatus,
+            notes: shift.notes
+          },
+          create: {
+            employeeId: shift.employeeId,
+            date: dateObj,
+            status: shift.status as PrismaShiftStatus,
+            notes: shift.notes
+          }
+        });
+      }
+      return;
+    } catch (e) {
+      console.warn('Erro no batch save do Prisma, salvando em arquivo permanente:', e);
+    }
+  }
+
+  // Atualizar arquivo permanente em disco
+  const allShifts = getPersistedShifts();
+  for (const newShift of shifts) {
+    const idx = allShifts.findIndex(
+      (s) => s.employeeId === newShift.employeeId && s.date === newShift.date
+    );
+    if (idx >= 0) {
+      allShifts[idx] = { ...allShifts[idx], ...newShift };
+    } else {
+      allShifts.push({
+        ...newShift,
+        id: newShift.id || `shift-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+      });
+    }
+  }
+  savePersistedShifts(allShifts);
+}
+
+export async function seedDefaultDataIfEmpty(): Promise<void> {
+  if (await isDbAvailable()) {
+    try {
+      const count = await prisma.department.count();
+      if (count === 0) {
+        const stores = getPersistedStores();
+        for (const s of stores) {
+          await (prisma as any).store.upsert({
+            where: { code: s.code },
+            update: { name: s.name, brand: s.brand, city: s.city },
+            create: { id: s.id, code: s.code, name: s.name, brand: s.brand, city: s.city }
+          });
+        }
+        const depts = getPersistedDepartments();
+        for (const d of depts) {
+          await prisma.department.upsert({
+            where: { id: d.id },
+            update: { name: d.name, storeId: d.storeId || null },
+            create: { id: d.id, name: d.name, storeId: d.storeId || null }
+          });
+        }
+        const emps = getPersistedEmployees();
+        for (const emp of emps) {
+          const pref1 = emp.preferredWeekdayOff ?? 0;
+          const pref2 = resolveSecondOffDay(pref1, emp.secondPreferredWeekdayOff);
+          await (prisma.employee as any).upsert({
+            where: { matricula: emp.matricula },
+            update: {
+              name: emp.name,
+              role: emp.role || null,
+              storeId: emp.storeId || null,
+              departmentId: emp.departmentId,
+              regime: '5x2',
+              entryTime: emp.entryTime || '08:00',
+              breakTime: emp.breakTime || '12:00 - 13:00',
+              exitTime: emp.exitTime || '17:48',
+              preferredWeekdayOff: pref1,
+              secondPreferredWeekdayOff: pref2
+            },
+            create: {
+              id: emp.id,
+              matricula: emp.matricula,
+              name: emp.name,
+              role: emp.role || null,
+              storeId: emp.storeId || null,
+              departmentId: emp.departmentId,
+              regime: '5x2',
+              entryTime: emp.entryTime || '08:00',
+              breakTime: emp.breakTime || '12:00 - 13:00',
+              exitTime: emp.exitTime || '17:48',
+              preferredWeekdayOff: pref1,
+              secondPreferredWeekdayOff: pref2
+            }
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('Falha no seed do Prisma:', e);
+    }
+  }
+}

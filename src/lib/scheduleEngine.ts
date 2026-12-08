@@ -1,0 +1,550 @@
+import { ShiftEntry, EmployeeInfo, ShiftStatus } from './types';
+import { getStoreClosedHoliday, isStoreClosedHoliday } from './holidays';
+import { validateCLTCompliance } from './cltValidator';
+import {
+  getDaysInMonth,
+  format,
+  parseISO,
+  getDay,
+  startOfWeek,
+  endOfWeek,
+  eachDayOfInterval,
+  isSunday,
+  addDays
+} from 'date-fns';
+
+export interface DayScheduleResult {
+  date: string; // YYYY-MM-DD
+  dayOfWeek: number; // 0 = Domingo, 1 = Segunda, ..., 6 = Sábado
+  status: ShiftStatus;
+  workDaysStreak: number;
+}
+
+export interface Schedule5x2Config {
+  employeeId: string;
+  daysWorkedSinceLastOff: number;
+  consecutiveSundayWorked?: number;
+  firstPreferredWeekdayOff?: number; // 0 = Domingo
+  secondPreferredWeekdayOff?: number; // 6 = Sábado
+}
+
+/**
+ * Resolve dois dias de folga distintos na semana para a escala 5x2.
+ */
+export function resolveTwoOffDays(preferred?: number, second?: number): [number, number] {
+  const off1 = preferred !== undefined && preferred !== null ? preferred : 0; // Padrão: Domingo
+  if (second !== undefined && second !== null && second !== off1) {
+    return [off1, second];
+  }
+  const fallbackOff2 = off1 === 0 ? 6 : 0; // Sábado se off1 for Domingo, senão Domingo
+  return [off1, fallbackOff2];
+}
+
+/**
+ * Função pura para gerar projeção contínua da escala 5x2 (5 dias trabalho, 2 folgas semanais),
+ * respeitando fechamento obrigatório no Natal (25/12) e Ano Novo (01/01).
+ */
+export function generate5x2Schedule(
+  config: Schedule5x2Config,
+  startDate: Date | string,
+  totalDays: number
+): DayScheduleResult[] {
+  const results: DayScheduleResult[] = [];
+  const start = typeof startDate === 'string' ? parseISO(startDate) : startDate;
+
+  let daysWorkedSinceLastOff = config.daysWorkedSinceLastOff || 0;
+  let consecutiveSundayWorked = config.consecutiveSundayWorked || 0;
+  const [off1, off2] = resolveTwoOffDays(
+    config.firstPreferredWeekdayOff,
+    config.secondPreferredWeekdayOff
+  );
+
+  for (let i = 0; i < totalDays; i++) {
+    const currentDate = addDays(start, i);
+    const dayOfWeek = getDay(currentDate);
+    const dateStr = format(currentDate, 'yyyy-MM-dd');
+
+    let status: ShiftStatus = 'TRABALHO';
+    const closedHoliday = getStoreClosedHoliday(dateStr);
+    const isScheduledOff = dayOfWeek === off1 || dayOfWeek === off2;
+
+    if (closedHoliday) {
+      status = dayOfWeek === 0 ? 'FOLGA_DOMINGO' : 'FOLGA';
+      daysWorkedSinceLastOff = 0;
+      if (dayOfWeek === 0) consecutiveSundayWorked = 0;
+    } else if (dayOfWeek === 0) {
+      if (isScheduledOff || consecutiveSundayWorked >= 2 || daysWorkedSinceLastOff >= 5) {
+        status = 'FOLGA_DOMINGO';
+        consecutiveSundayWorked = 0;
+        daysWorkedSinceLastOff = 0;
+      } else {
+        status = 'TRABALHO';
+        consecutiveSundayWorked++;
+        daysWorkedSinceLastOff++;
+      }
+    } else {
+      if (isScheduledOff || daysWorkedSinceLastOff >= 5) {
+        status = 'FOLGA';
+        daysWorkedSinceLastOff = 0;
+      } else {
+        status = 'TRABALHO';
+        daysWorkedSinceLastOff++;
+      }
+    }
+
+    results.push({
+      date: dateStr,
+      dayOfWeek,
+      status,
+      workDaysStreak: daysWorkedSinceLastOff
+    });
+  }
+
+  return results;
+}
+
+export interface GenerateMonthScheduleOptions {
+  year: number;
+  month: number; // 1 to 12
+  employees: EmployeeInfo[];
+  existingShifts?: ShiftEntry[];
+  initialStates?: Record<
+    string,
+    {
+      currentWorkStreak: number;
+      consecutiveSundaysWorked: number;
+      lastOffDate?: string;
+    }
+  >;
+}
+
+/**
+ * Valida se a lista de turnos de um único colaborador respeita todas as travas CLT 5x2,
+ * levando em conta o estado inicial herdado do mês anterior (streak e domingos seguidos).
+ */
+function isSingleEmployeeScheduleValid(
+  employee: EmployeeInfo,
+  shifts: ShiftEntry[],
+  initialWorkStreak: number,
+  initialConsecutiveSundays: number
+): boolean {
+  const report = validateCLTCompliance([employee], shifts, { checkStoreCoverage: false });
+  if (!report.isCompliant) return false;
+
+  // Verificar continuidade do mês anterior (streak e domingos seguidos)
+  const sorted = [...shifts].sort((a, b) => a.date.localeCompare(b.date));
+  let streak = initialWorkStreak;
+  let sunCount = initialConsecutiveSundays;
+
+  for (const s of sorted) {
+    const isSun = isSunday(parseISO(s.date));
+    if (s.status === 'TRABALHO') {
+      streak++;
+      if (streak > 5) return false;
+      if (isSun) {
+        sunCount++;
+        if (sunCount >= 3) return false;
+      }
+    } else {
+      streak = 0;
+      if (isSun) sunCount = 0;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Motor determinístico para geração de escala mensal exclusiva 5x2 (5 dias trabalho, 2 folgas/semana)
+ * com conformidade total à CLT e garantia de abertura diária da loja (exceto Natal 25/12 e Ano Novo 01/01).
+ */
+export function generateCLTSchedule({
+  year,
+  month,
+  employees,
+  existingShifts = [],
+  initialStates = {}
+}: GenerateMonthScheduleOptions): ShiftEntry[] {
+  if (employees.length === 0) return [];
+
+  const daysCount = getDaysInMonth(new Date(year, month - 1, 1));
+
+  const allDates: string[] = [];
+  for (let d = 1; d <= daysCount; d++) {
+    allDates.push(`${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  }
+  const allDatesSet = new Set(allDates);
+
+  const existingMap = new Map<string, ShiftEntry>();
+  for (const s of existingShifts) {
+    existingMap.set(`${s.employeeId}_${s.date}`, s);
+  }
+
+  // Blocos de semanas do mês (Segunda a Domingo)
+  const weeks: { mondayDate: string; sundayDate: string; dates: string[] }[] = [];
+  const firstDateObj = parseISO(allDates[0]);
+  const lastDateObj = parseISO(allDates[allDates.length - 1]);
+
+  let currentWeekStart = startOfWeek(firstDateObj, { weekStartsOn: 1 });
+  const lastWeekEnd = endOfWeek(lastDateObj, { weekStartsOn: 1 });
+
+  while (currentWeekStart <= lastWeekEnd) {
+    const currentWeekEnd = endOfWeek(currentWeekStart, { weekStartsOn: 1 });
+    const weekDates = eachDayOfInterval({ start: currentWeekStart, end: currentWeekEnd }).map((d) =>
+      format(d, 'yyyy-MM-dd')
+    );
+    weeks.push({
+      mondayDate: format(currentWeekStart, 'yyyy-MM-dd'),
+      sundayDate: format(currentWeekEnd, 'yyyy-MM-dd'),
+      dates: weekDates
+    });
+    currentWeekStart = addDays(currentWeekStart, 7);
+  }
+
+  const MAX_ALLOWED_STREAK = 5;
+  const empShiftsMap = new Map<string, ShiftEntry[]>();
+  const empInitialStateMap = new Map<string, { streak: number; sundays: number }>();
+
+  // FASE 1: Geração inicial respeitando preferências 5x2, escalonamento de domingos, afastamentos e feriados fechados
+  employees.forEach((employee, empIndex) => {
+    const state = initialStates[employee.id] || {
+      currentWorkStreak: employee.currentWorkStreak || 0,
+      consecutiveSundaysWorked: employee.consecutiveSundaysWorked ?? employee.consecutiveSundays ?? 0
+    };
+
+    empInitialStateMap.set(employee.id, {
+      streak: state.currentWorkStreak,
+      sundays: state.consecutiveSundaysWorked
+    });
+
+    let workStreak = state.currentWorkStreak;
+    let consecutiveSundaysWorked = state.consecutiveSundaysWorked;
+
+    const plannedOffDays = new Set<string>();
+    const [offDay1, offDay2] = resolveTwoOffDays(
+      employee.preferredWeekdayOff,
+      employee.secondPreferredWeekdayOff
+    );
+    const hasSundayOffPreference = offDay1 === 0 || offDay2 === 0;
+    const rotationGroup = empIndex % 3;
+
+    let sundayIdx = 0;
+    weeks.forEach((week) => {
+      const hasSundayInMonth = allDatesSet.has(week.sundayDate);
+      const isStaggeredSundayOffWeek =
+        !hasSundayOffPreference &&
+        employees.length >= 2 &&
+        hasSundayInMonth &&
+        sundayIdx % 3 === rotationGroup;
+
+      if (hasSundayInMonth) {
+        sundayIdx++;
+      }
+
+      // Na semana de folga dominical escalonada, substitui a 2ª folga útil pelo Domingo (mantendo 2 folgas/sem)
+      const effectiveOff1 = offDay1;
+      const effectiveOff2 = isStaggeredSundayOffWeek ? 0 : offDay2;
+
+      week.dates.forEach((dStr) => {
+        if (!allDatesSet.has(dStr)) return;
+        const dayOfWeek = getDay(parseISO(dStr));
+        if (dayOfWeek === effectiveOff1 || dayOfWeek === effectiveOff2) {
+          plannedOffDays.add(dStr);
+        }
+      });
+    });
+
+    const empShifts: ShiftEntry[] = [];
+
+    for (const dateStr of allDates) {
+      const dateObj = parseISO(dateStr);
+      const isSun = isSunday(dateObj);
+      const closedHoliday = getStoreClosedHoliday(dateStr);
+
+      const existing = existingMap.get(`${employee.id}_${dateStr}`);
+      if (existing && (existing.status === 'FERIAS' || existing.status === 'ATESTADO')) {
+        empShifts.push({
+          ...existing,
+          employeeId: employee.id,
+          date: dateStr
+        });
+        workStreak = 0;
+        if (isSun) consecutiveSundaysWorked = 0;
+        continue;
+      }
+
+      if (closedHoliday) {
+        const holidayStatus: ShiftStatus = isSun ? 'FOLGA_DOMINGO' : 'FOLGA';
+        empShifts.push({
+          id: existing?.id,
+          employeeId: employee.id,
+          date: dateStr,
+          status: holidayStatus,
+          notes: `Feriado: ${closedHoliday.name} (Loja Fechada)`
+        });
+        workStreak = 0;
+        if (isSun) consecutiveSundaysWorked = 0;
+        continue;
+      }
+
+      let chosenStatus: ShiftStatus = 'TRABALHO';
+      const isPlannedOff = plannedOffDays.has(dateStr);
+
+      if (isSun) {
+        if (
+          isPlannedOff ||
+          consecutiveSundaysWorked >= 2 ||
+          workStreak >= MAX_ALLOWED_STREAK
+        ) {
+          chosenStatus = 'FOLGA_DOMINGO';
+          consecutiveSundaysWorked = 0;
+          workStreak = 0;
+        } else {
+          chosenStatus = 'TRABALHO';
+          consecutiveSundaysWorked++;
+          workStreak++;
+        }
+      } else {
+        if (workStreak >= MAX_ALLOWED_STREAK || isPlannedOff) {
+          chosenStatus = 'FOLGA';
+          workStreak = 0;
+        } else {
+          chosenStatus = 'TRABALHO';
+          workStreak++;
+        }
+      }
+
+      empShifts.push({
+        id: existing?.id,
+        employeeId: employee.id,
+        date: dateStr,
+        status: chosenStatus,
+        notes: existing?.notes && !existing.notes.includes('Loja Fechada') ? existing.notes : null
+      });
+    }
+
+    empShiftsMap.set(employee.id, empShifts);
+  });
+
+  // FASE 2: Garantia de Abertura Diária Obrigatória (todos os dias abertos com >= 1 colaborador trabalhando)
+  // Exceto Natal (25/12) e Ano Novo (01/01), que permanecem fechados.
+  // Aplica primeiro por departamento (>= 2 colaboradores) e depois na loja inteira (>= 2 colaboradores).
+  const ensureGroupDailyCoverage = (groupEmployees: EmployeeInfo[]) => {
+    if (groupEmployees.length < 2) return;
+
+    const getWorkingCount = (dateStr: string): number => {
+      let count = 0;
+      for (const emp of groupEmployees) {
+        const sh = empShiftsMap.get(emp.id)?.find((s) => s.date === dateStr);
+        if (sh && sh.status === 'TRABALHO') count++;
+      }
+      return count;
+    };
+
+    const getSundaysWorkedCount = (empId: string): number => {
+      const list = empShiftsMap.get(empId) || [];
+      return list.filter((s) => isSunday(parseISO(s.date)) && s.status === 'TRABALHO').length;
+    };
+
+    for (const dateStr of allDates) {
+      if (isStoreClosedHoliday(dateStr)) continue;
+      if (getWorkingCount(dateStr) > 0) continue;
+
+      const week = weeks.find((w) => w.dates.includes(dateStr));
+      if (!week) continue;
+
+      const weekOpenDates = week.dates.filter(
+        (d) => allDatesSet.has(d) && !isStoreClosedHoliday(d)
+      );
+      const targetIsSun = isSunday(parseISO(dateStr));
+
+      // Candidatos: colaboradores com FOLGA ou FOLGA_DOMINGO neste dia (nunca alterar FERIAS/ATESTADO)
+      const candidates = groupEmployees
+        .filter((emp) => {
+          const sh = empShiftsMap.get(emp.id)?.find((s) => s.date === dateStr);
+          return sh && (sh.status === 'FOLGA' || sh.status === 'FOLGA_DOMINGO');
+        })
+        .sort((a, b) => {
+          if (targetIsSun) {
+            return getSundaysWorkedCount(a.id) - getSundaysWorkedCount(b.id);
+          }
+          return 0;
+        });
+
+      let resolved = false;
+
+      // Tentativa A: Trocar a folga deste dia com outro dia da mesma semana que tenha cobertura >= 2
+      for (const emp of candidates) {
+        const currentShifts = empShiftsMap.get(emp.id)!;
+        const init = empInitialStateMap.get(emp.id)!;
+
+        const altDates = weekOpenDates
+          .filter((alt) => {
+            if (alt === dateStr) return false;
+            const sh = currentShifts.find((s) => s.date === alt);
+            return sh && sh.status === 'TRABALHO' && getWorkingCount(alt) >= 2;
+          })
+          .sort((a, b) => getWorkingCount(b) - getWorkingCount(a));
+
+        for (const altDate of altDates) {
+          const altIsSun = isSunday(parseISO(altDate));
+          const trial = currentShifts.map((s) => {
+            if (s.date === dateStr) return { ...s, status: 'TRABALHO' as ShiftStatus };
+            if (s.date === altDate) {
+              return { ...s, status: (altIsSun ? 'FOLGA_DOMINGO' : 'FOLGA') as ShiftStatus };
+            }
+            return s;
+          });
+
+          if (isSingleEmployeeScheduleValid(emp, trial, init.streak, init.sundays)) {
+            empShiftsMap.set(emp.id, trial);
+            resolved = true;
+            break;
+          }
+        }
+        if (resolved) break;
+      }
+
+      if (resolved) continue;
+
+      // Tentativa B: Redistribuir o par de folgas da semana para um colaborador mantendo cobertura >= 1 nos demais dias
+      for (const emp of candidates) {
+        const currentShifts = empShiftsMap.get(emp.id)!;
+        const init = empInitialStateMap.get(emp.id)!;
+
+        const editableWeekDates = weekOpenDates.filter((d) => {
+          if (d === dateStr) return false;
+          const sh = currentShifts.find((s) => s.date === d);
+          if (!sh || sh.status === 'FERIAS' || sh.status === 'ATESTADO') return false;
+          const cov = getWorkingCount(d);
+          return sh.status === 'TRABALHO' ? cov >= 2 : cov >= 1;
+        });
+
+        for (let i = 0; i < editableWeekDates.length && !resolved; i++) {
+          for (let j = i + 1; j < editableWeekDates.length && !resolved; j++) {
+            const offA = editableWeekDates[i];
+            const offB = editableWeekDates[j];
+
+            const trial = currentShifts.map((s) => {
+              if (!weekOpenDates.includes(s.date)) return s;
+              if (s.status === 'FERIAS' || s.status === 'ATESTADO') return s;
+              if (s.date === offA || s.date === offB) {
+                return {
+                  ...s,
+                  status: (isSunday(parseISO(s.date)) ? 'FOLGA_DOMINGO' : 'FOLGA') as ShiftStatus
+                };
+              }
+              return { ...s, status: 'TRABALHO' as ShiftStatus };
+            });
+
+            if (isSingleEmployeeScheduleValid(emp, trial, init.streak, init.sundays)) {
+              empShiftsMap.set(emp.id, trial);
+              resolved = true;
+            }
+          }
+        }
+        if (resolved) break;
+      }
+
+      if (resolved) continue;
+
+      // Tentativa C: Se trabalhar neste dia gerar sequência > 5 na semana seguinte, ajustar também 1 folga da próxima semana
+      const weekIdx = weeks.indexOf(week);
+      const nextWeek = weekIdx >= 0 && weekIdx + 1 < weeks.length ? weeks[weekIdx + 1] : null;
+      if (nextWeek) {
+        const nextWeekOpenDates = nextWeek.dates.filter(
+          (d) => allDatesSet.has(d) && !isStoreClosedHoliday(d)
+        );
+        for (const emp of candidates) {
+          const currentShifts = empShiftsMap.get(emp.id)!;
+          const init = empInitialStateMap.get(emp.id)!;
+
+          const altCurrentWeekDates = weekOpenDates.filter((alt) => {
+            if (alt === dateStr) return false;
+            const sh = currentShifts.find((s) => s.date === alt);
+            return sh && sh.status === 'TRABALHO' && getWorkingCount(alt) >= 2;
+          });
+
+          const nextWeekWorkDates = nextWeekOpenDates.filter((d) => {
+            const sh = currentShifts.find((s) => s.date === d);
+            return sh && sh.status === 'TRABALHO' && getWorkingCount(d) >= 2;
+          });
+          const nextWeekOffDates = nextWeekOpenDates.filter((d) => {
+            const sh = currentShifts.find((s) => s.date === d);
+            return sh && (sh.status === 'FOLGA' || sh.status === 'FOLGA_DOMINGO');
+          });
+
+          for (const altCurr of altCurrentWeekDates) {
+            if (resolved) break;
+            for (const nwWork of nextWeekWorkDates) {
+              if (resolved) break;
+              for (const nwOff of nextWeekOffDates) {
+                const trial = currentShifts.map((s) => {
+                  if (s.date === dateStr) return { ...s, status: 'TRABALHO' as ShiftStatus };
+                  if (s.date === altCurr) {
+                    return { ...s, status: (isSunday(parseISO(altCurr)) ? 'FOLGA_DOMINGO' : 'FOLGA') as ShiftStatus };
+                  }
+                  if (s.date === nwWork) {
+                    return { ...s, status: (isSunday(parseISO(nwWork)) ? 'FOLGA_DOMINGO' : 'FOLGA') as ShiftStatus };
+                  }
+                  if (s.date === nwOff) return { ...s, status: 'TRABALHO' as ShiftStatus };
+                  return s;
+                });
+
+                if (isSingleEmployeeScheduleValid(emp, trial, init.streak, init.sundays)) {
+                  empShiftsMap.set(emp.id, trial);
+                  resolved = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (resolved) break;
+        }
+      }
+
+      if (resolved) continue;
+
+      // Tentativa D: Em semanas parciais de fronteira de mês, promover o dia para TRABALHO se continuar 100% válido
+      for (const emp of candidates) {
+        const currentShifts = empShiftsMap.get(emp.id)!;
+        const init = empInitialStateMap.get(emp.id)!;
+
+        const trial = currentShifts.map((s) =>
+          s.date === dateStr ? { ...s, status: 'TRABALHO' as ShiftStatus } : s
+        );
+
+        if (isSingleEmployeeScheduleValid(emp, trial, init.streak, init.sundays)) {
+          empShiftsMap.set(emp.id, trial);
+          resolved = true;
+          break;
+        }
+      }
+    }
+  };
+
+  // 1) Balancear cobertura diária dentro de cada departamento com >= 2 colaboradores
+  const byDept = new Map<string, EmployeeInfo[]>();
+  for (const emp of employees) {
+    const key = emp.departmentId || '__default__';
+    if (!byDept.has(key)) byDept.set(key, []);
+    byDept.get(key)!.push(emp);
+  }
+  for (const deptEmployees of byDept.values()) {
+    ensureGroupDailyCoverage(deptEmployees);
+  }
+
+  // 2) Garantir cobertura diária no nível geral da loja
+  ensureGroupDailyCoverage(employees);
+
+  // Montar lista final preservando a ordem dos colaboradores
+  const generatedShifts: ShiftEntry[] = [];
+  for (const emp of employees) {
+    const list = empShiftsMap.get(emp.id);
+    if (list) {
+      generatedShifts.push(...list);
+    }
+  }
+
+  return generatedShifts;
+}

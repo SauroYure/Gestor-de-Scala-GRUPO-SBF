@@ -1,0 +1,248 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #050608;
+  --card-bg: #0D1117;
+  --card-secondary: #11161D;
+  --border-color: #252B35;
+  --red-primary: #E31B23;
+  --red-dark: #B91C1C;
+  --green-primary: #00C781;
+  --blue-primary: #1683FF;
+  --yellow-primary: #FFC400;
+  --text-primary: #F5F7FA;
+  --text-secondary: #9CA3AF;
+}
+
+body {
+  color: var(--text-primary);
+  background-color: var(--bg-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Tipografia Corporativa */
+.font-heading {
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+.font-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-feature-settings: 'tnum' on, 'zero' on;
+}
+
+.font-sans {
+  font-family: 'Inter', sans-serif;
+}
+
+/* Custom Scrollbars Corporativo */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #050608;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #252B35;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3E4756;
+}
+
+/* Sombras e Microinterações Corporativas */
+.corporate-card {
+  background-color: #0D1117;
+  border: 1px solid #252B35;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.corporate-card:hover {
+  border-color: #3E4756;
+}
+
+.corporate-btn-primary {
+  background-color: #E31B23;
+  color: #FFFFFF;
+  font-weight: 600;
+  transition: background-color 0.2s ease, transform 0.1s ease, box-shadow 0.2s ease;
+}
+
+.corporate-btn-primary:hover {
+  background-color: #B91C1C;
+  box-shadow: 0 4px 12px rgba(227, 27, 35, 0.25);
+}
+
+.corporate-btn-primary:active {
+  transform: scale(0.98);
+}
+
+/* Print Optimization for Scale Export (Quadro de Revezamento CLT) */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 6mm 6mm 6mm 6mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .schedule-table-container {
+    overflow: visible !important;
+    border: 1.5px solid #111827 !important;
+    box-shadow: none !important;
+    border-radius: 4px !important;
+    background: #ffffff !important;
+  }
+
+  table {
+    font-size: 7pt !important;
+    color: #111827 !important;
+    border-collapse: collapse !important;
+    width: 100% !important;
+    page-break-inside: auto;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  th, td {
+    border: 1px solid #9ca3af !important;
+    color: #111827 !important;
+    padding: 2.5px 1.5px !important;
+    position: static !important;
+    box-shadow: none !important;
+  }
+
+  th {
+    background: #f3f4f6 !important;
+    font-weight: 700 !important;
+    color: #111827 !important;
+    font-size: 7pt !important;
+  }
+
+  th.th-sunday {
+    background: #fef3c7 !important;
+    color: #92400e !important;
+    border-color: #f59e0b !important;
+  }
+
+  td.td-sunday {
+    background: #fffbeb !important;
+  }
+
+  /* Coluna de Colaborador na Impressão */
+  td.emp-col {
+    background: #ffffff !important;
+    color: #111827 !important;
+    min-width: 160px !important;
+    max-width: 190px !important;
+    padding: 3px 5px !important;
+    position: static !important;
+  }
+
+  td.emp-col * {
+    color: #111827 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  td.emp-col .emp-hours-box {
+    border: 1px solid #d1d5db !important;
+    background: #f9fafb !important;
+    padding: 1px 4px !important;
+    font-size: 6.5pt !important;
+    margin-top: 2px !important;
+  }
+
+  /* Badges de Turno na Impressão */
+  button.shift-badge {
+    border: 1px solid #9ca3af !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 20px !important;
+    height: 18px !important;
+    margin: 0 auto !important;
+    border-radius: 3px !important;
+    font-size: 7.5pt !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  button.shift-badge-TRABALHO {
+    background: #ffffff !important;
+    color: #1f2937 !important;
+    border-color: #d1d5db !important;
+  }
+
+  button.shift-badge-FOLGA {
+    background: #fee2e2 !important;
+    color: #991b1b !important;
+    border-color: #f87171 !important;
+    font-weight: 800 !important;
+  }
+
+  button.shift-badge-FOLGA_DOMINGO {
+    background: #fef3c7 !important;
+    color: #92400e !important;
+    border-color: #f59e0b !important;
+    font-weight: 800 !important;
+  }
+
+  button.shift-badge-FERIAS {
+    background: #e0f2fe !important;
+    color: #0369a1 !important;
+    border-color: #38bdf8 !important;
+  }
+
+  button.shift-badge-ATESTADO {
+    background: #f3e8ff !important;
+    color: #6b21a8 !important;
+    border-color: #c084fc !important;
+  }
+
+  tfoot tr {
+    background: #f3f4f6 !important;
+    font-weight: bold !important;
+  }
+
+  tfoot td {
+    background: #f3f4f6 !important;
+    color: #111827 !important;
+  }
+}

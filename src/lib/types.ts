@@ -1,0 +1,168 @@
+export type ShiftStatus = 'TRABALHO' | 'FOLGA' | 'FOLGA_DOMINGO' | 'FERIAS' | 'ATESTADO';
+export type ScheduleRegime = '5x2';
+export type UserRole = 'SUPER_ADMIN' | 'STORE_USER';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  storeId: string | null; // null apenas para SUPER_ADMIN (Programador)
+  storeCode?: string | null;
+  storeName?: string | null;
+  active: boolean;
+}
+
+export interface StoredUser extends AuthUser {
+  passwordHash: string;
+  createdAt: string;
+}
+
+export interface StoreInfo {
+  id: string;
+  code: string; // Ex: CENT-101
+  name: string;
+  brand: 'Centauro' | 'Nike' | 'Fisia' | 'Grupo SBF';
+  city: string;
+  departmentsCount?: number;
+  employeesCount?: number;
+}
+
+export interface EmployeeInfo {
+  id: string;
+  matricula: string;
+  name: string;
+  role?: string | null;
+  storeId?: string;
+  storeName?: string;
+  departmentId: string;
+  departmentName?: string;
+  regime?: ScheduleRegime; // Exclusivamente '5x2'
+  entryTime?: string; // Ex: '08:00'
+  breakTime?: string; // Ex: '12:00 - 13:00' (ou '1h')
+  exitTime?: string; // Ex: '17:48'
+  consecutiveSundays?: number;
+  consecutiveSundaysWorked?: number;
+  currentWorkStreak?: number;
+  preferredWeekdayOff?: number; // 1ª folga semanal (0 = Dom, 1 = Seg, ..., 6 = Sáb)
+  secondPreferredWeekdayOff?: number; // 2ª folga semanal (0 a 6)
+}
+
+export interface ShiftEntry {
+  id?: string;
+  employeeId: string;
+  date: string; // YYYY-MM-DD
+  status: ShiftStatus;
+  notes?: string | null;
+}
+
+export interface DepartmentInfo {
+  id: string;
+  name: string;
+  storeId?: string;
+  leaderName?: string | null;
+  defaultEntryTime?: string | null;
+  defaultBreakTime?: string | null;
+  defaultExitTime?: string | null;
+  employees?: EmployeeInfo[];
+}
+
+export interface CLTContinuousWorkViolation {
+  employeeId: string;
+  employeeName: string;
+  regime?: ScheduleRegime;
+  startDate: string;
+  endDate: string;
+  consecutiveDays: number;
+  message: string;
+}
+
+export interface CLTSundayViolation {
+  employeeId: string;
+  employeeName: string;
+  consecutiveSundaysWorked: number;
+  sundaysDates: string[];
+  message: string;
+}
+
+export interface CLTCompensatoryOffViolation {
+  employeeId: string;
+  employeeName: string;
+  weekRange: string;
+  sundayWorked: string;
+  message: string;
+}
+
+export interface CLTFiveTwoViolation {
+  employeeId: string;
+  employeeName: string;
+  weekRange: string;
+  offDaysCount: number;
+  message: string;
+}
+
+export interface StoreCoverageViolation {
+  date: string;
+  type: 'STORE_UNSTAFFED' | 'WORK_ON_CLOSED_HOLIDAY';
+  employeeId?: string;
+  employeeName?: string;
+  message: string;
+}
+
+export interface CLTComplianceReport {
+  isCompliant: boolean;
+  totalEmployeesChecked: number;
+  continuousWorkViolations: CLTContinuousWorkViolation[];
+  sundayViolations: CLTSundayViolation[];
+  compensatoryOffViolations: CLTCompensatoryOffViolation[];
+  fiveTwoViolations?: CLTFiveTwoViolation[];
+  storeCoverageViolations?: StoreCoverageViolation[];
+  summary: {
+    totalViolations: number;
+    score: number; // 0 to 100%
+  };
+}
+
+export interface ScheduleGenerationParams {
+  year: number;
+  month: number; // 1-12
+  storeId?: string;
+  departmentId?: string;
+  initialEmployeeStates?: Record<string, {
+    currentWorkStreak: number;
+    consecutiveSundaysWorked: number;
+  }>;
+}
+
+export const SHIFT_LABELS: Record<ShiftStatus, { code: string; label: string; bgClass: string; textClass: string }> = {
+  TRABALHO: {
+    code: 'T',
+    label: 'Trabalho',
+    bgClass: 'bg-[#11161D] border-[#252B35] hover:border-[#3E4756]',
+    textClass: 'text-[#9CA3AF] hover:text-[#F5F7FA] font-mono font-medium'
+  },
+  FOLGA: {
+    code: 'F',
+    label: 'Folga Semanal',
+    bgClass: 'bg-[#00C781]/15 border-[#00C781]/30 hover:border-[#00C781]/60',
+    textClass: 'text-[#00C781] font-mono font-semibold'
+  },
+  FOLGA_DOMINGO: {
+    code: 'FD',
+    label: 'Folga de Domingo',
+    bgClass: 'bg-[#FFC400]/15 border-[#FFC400]/40 hover:border-[#FFC400]/70',
+    textClass: 'text-[#FFC400] font-mono font-bold'
+  },
+  FERIAS: {
+    code: 'FE',
+    label: 'Férias',
+    bgClass: 'bg-[#1683FF]/15 border-[#1683FF]/30 hover:border-[#1683FF]/60',
+    textClass: 'text-[#1683FF] font-mono font-semibold'
+  },
+  ATESTADO: {
+    code: 'A',
+    label: 'Atestado Médico',
+    bgClass: 'bg-[#E31B23]/15 border-[#E31B23]/35 hover:border-[#E31B23]/70',
+    textClass: 'text-[#FF5252] font-mono font-bold'
+  }
+};

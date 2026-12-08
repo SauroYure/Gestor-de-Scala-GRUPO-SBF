@@ -1,0 +1,373 @@
+'use client';
+
+import React, { useState } from 'react';
+import { StoreInfo } from '@/lib/types';
+import {
+  Building2,
+  Plus,
+  X,
+  CheckCircle2,
+  MapPin,
+  Users,
+  Layers,
+  ArrowRight,
+  AlertCircle
+} from 'lucide-react';
+
+interface StoreSelectorModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  stores: StoreInfo[];
+  selectedStoreId: string;
+  onSelectStore: (storeId: string) => void;
+  onStoreCreated: () => Promise<void>;
+}
+
+const BRANDS = ['Centauro', 'Nike', 'Fisia', 'Grupo SBF'] as const;
+
+export default function StoreSelectorModal({
+  isOpen,
+  onClose,
+  stores,
+  selectedStoreId,
+  onSelectStore,
+  onStoreCreated
+}: StoreSelectorModalProps) {
+  const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [brand, setBrand] = useState<'Centauro' | 'Nike' | 'Fisia' | 'Grupo SBF'>('Centauro');
+  const [city, setCity] = useState('');
+  const [accessEmail, setAccessEmail] = useState('');
+  const [accessPassword, setAccessPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleCreateStore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (!code.trim() || !name.trim()) {
+      setErrorMsg('Preencha o Código e Nome da Filial.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: code.trim().toUpperCase(),
+          name: name.trim(),
+          brand,
+          city: city.trim() || 'São Paulo - SP',
+          accessEmail: accessEmail.trim() || undefined,
+          accessPassword: accessPassword.trim() || undefined
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        const accountEmail = data.storeAccount?.email || `${data.store.code.toLowerCase()}@gruposbf.com.br`;
+        const usedPass = accessPassword.trim() || 'sbf@2026';
+        setSuccessMsg(
+          `Filial "${data.store.name}" cadastrada! Acesso criado: ${accountEmail} (senha: ${usedPass}).`
+        );
+        setCode('');
+        setName('');
+        setCity('');
+        setAccessEmail('');
+        setAccessPassword('');
+        await onStoreCreated();
+        onSelectStore(data.store.id);
+        setTimeout(() => {
+          setActiveTab('list');
+          setSuccessMsg(null);
+        }, 1200);
+      } else {
+        setErrorMsg(data.error || 'Erro ao cadastrar filial.');
+      }
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('Erro de conexão ao salvar filial.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-[#0D1117] border border-[#252B35] rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
+        {/* HEADER */}
+        <div className="flex items-center justify-between px-6 py-5 border-b border-[#252B35] bg-[#11161D]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#E31B23]/10 text-[#E31B23] border border-[#E31B23]/30 flex items-center justify-center">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-heading font-bold text-[#F5F7FA]">
+                Lojas & Filiais — Grupo SBF
+              </h3>
+              <p className="text-xs text-[#9CA3AF] mt-0.5">
+                Selecione a loja para visualizar escalas ou cadastre uma nova unidade
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 text-[#9CA3AF] hover:text-[#F5F7FA] hover:bg-[#161D27] rounded-xl transition"
+            title="Fechar"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* TABS */}
+        <div className="flex border-b border-[#252B35] bg-[#11161D] px-6">
+          <button
+            type="button"
+            onClick={() => setActiveTab('list')}
+            className={`py-3 px-4 text-xs font-medium border-b-2 transition flex items-center gap-2 ${
+              activeTab === 'list'
+                ? 'border-[#E31B23] text-[#F5F7FA] font-semibold'
+                : 'border-transparent text-[#9CA3AF] hover:text-[#F5F7FA]'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            Lojas Cadastradas ({stores.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('create')}
+            className={`py-3 px-4 text-xs font-medium border-b-2 transition flex items-center gap-2 ${
+              activeTab === 'create'
+                ? 'border-[#E31B23] text-[#F5F7FA] font-semibold'
+                : 'border-transparent text-[#9CA3AF] hover:text-[#F5F7FA]'
+            }`}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Nova Filial / Loja
+          </button>
+        </div>
+
+        {/* MENSAGENS FEEDBACK */}
+        {errorMsg && (
+          <div className="mx-6 mt-4 p-3 rounded-xl text-xs font-medium bg-[#E31B23]/10 text-[#E31B23] border border-[#E31B23]/30 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+        {successMsg && (
+          <div className="mx-6 mt-4 p-3 rounded-xl text-xs font-medium bg-[#00C781]/10 text-[#00C781] border border-[#00C781]/30 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {/* TAB 1: LISTAGEM E SELEÇÃO */}
+        {activeTab === 'list' && (
+          <div className="p-6 space-y-3 max-h-[420px] overflow-y-auto">
+            {stores.map((s) => {
+              const isSelected = selectedStoreId === s.id;
+              const isNike = s.brand === 'Nike';
+              const isCentauro = s.brand === 'Centauro';
+
+              return (
+                <div
+                  key={s.id}
+                  onClick={() => {
+                    onSelectStore(s.id);
+                    onClose();
+                  }}
+                  className={`p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-center justify-between group ${
+                    isSelected
+                      ? 'bg-[#E31B23]/10 border-[#E31B23]'
+                      : 'bg-[#11161D] border-[#252B35] hover:border-[#252B35]/90 hover:bg-[#161D27]'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-[#F5F7FA]">
+                        {s.name}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded border ${
+                          isNike
+                            ? 'bg-[#FF5500]/15 text-[#FF7700] border-[#FF5500]/30'
+                            : isCentauro
+                            ? 'bg-[#E31B23]/15 text-[#E31B23] border-[#E31B23]/30'
+                            : 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/30'
+                        }`}
+                      >
+                        {s.brand}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-4 text-xs text-[#9CA3AF]">
+                      <span className="font-mono text-[11px] text-[#E31B23] font-medium">
+                        {s.code}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                        {s.city}
+                      </span>
+                      {s.employeesCount !== undefined && (
+                        <span className="flex items-center gap-1 font-mono">
+                          <Users className="w-3.5 h-3.5 text-[#00C781]" />
+                          {s.employeesCount} colaboradores
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {isSelected ? (
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-[#00C781] bg-[#00C781]/10 px-2.5 py-1 rounded-lg border border-[#00C781]/30">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Ativa
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="opacity-0 group-hover:opacity-100 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[#E31B23] hover:bg-[#B91C1C] transition duration-150 flex items-center gap-1"
+                      >
+                        Selecionar
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* TAB 2: CADASTRAR NOVA LOJA */}
+        {activeTab === 'create' && (
+          <form onSubmit={handleCreateStore} className="p-6 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[#9CA3AF]">
+                  Código da Filial / Loja <span className="text-[#E31B23]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: CENT-401 ou NIKE-105"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs bg-[#11161D] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#252B35]/80 rounded-xl focus:outline-none focus:border-[#E31B23] transition uppercase font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[#9CA3AF]">
+                  Bandeira / Marca
+                </label>
+                <select
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value as any)}
+                  className="w-full px-3.5 py-2 text-xs bg-[#11161D] text-[#F5F7FA] border border-[#252B35] hover:border-[#252B35]/80 rounded-xl focus:outline-none focus:border-[#E31B23] transition"
+                >
+                  {BRANDS.map((b) => (
+                    <option key={b} value={b} className="bg-[#11161D] text-[#F5F7FA]">
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#9CA3AF]">
+                Nome da Loja / Shopping <span className="text-[#E31B23]">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Centauro - Shopping Eldorado"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-3.5 py-2 text-xs bg-[#11161D] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#252B35]/80 rounded-xl focus:outline-none focus:border-[#E31B23] transition"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#9CA3AF]">
+                Cidade e Estado (UF)
+              </label>
+              <input
+                type="text"
+                placeholder="Ex: São Paulo - SP ou Curitiba - PR"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="w-full px-3.5 py-2 text-xs bg-[#11161D] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#252B35]/80 rounded-xl focus:outline-none focus:border-[#E31B23] transition"
+              />
+            </div>
+
+            {/* CREDENCIAIS DE ACESSO DA NOVA LOJA (EXCLUSIVO PROGRAMADOR) */}
+            <div className="p-3.5 rounded-xl bg-[#00C781]/5 border border-[#00C781]/25 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#00C781]">
+                  Acesso Individual da Nova Filial
+                </span>
+                <span className="text-[10px] font-medium text-[#9CA3AF]">
+                  Exclusivo Programador
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-[#9CA3AF]">
+                    E-mail da Loja (opcional)
+                  </label>
+                  <input
+                    type="email"
+                    placeholder={code.trim() ? `${code.trim().toLowerCase()}@gruposbf.com.br` : 'Ex: cent-401@gruposbf.com.br'}
+                    value={accessEmail}
+                    onChange={(e) => setAccessEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#0D1117] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] rounded-xl focus:outline-none focus:border-[#00C781] transition"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-[#9CA3AF]">
+                    Senha Inicial (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Padrão: sbf@2026"
+                    value={accessPassword}
+                    onChange={(e) => setAccessPassword(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#0D1117] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] rounded-xl focus:outline-none focus:border-[#00C781] transition"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#252B35]">
+              <button
+                type="button"
+                onClick={() => setActiveTab('list')}
+                className="px-4 py-2 text-xs font-medium text-[#9CA3AF] hover:text-[#F5F7FA] transition"
+              >
+                Voltar
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="flex items-center gap-2 px-5 py-2.5 bg-[#E31B23] hover:bg-[#B91C1C] text-white text-xs font-medium rounded-xl transition duration-150 disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {isSubmitting ? 'Cadastrando...' : 'Cadastrar e Abrir Filial'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

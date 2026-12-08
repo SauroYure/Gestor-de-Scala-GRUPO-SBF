@@ -1,0 +1,27 @@
+# Configuração oficial para Firebase App Hosting (Next.js 14 + API Routes)
+# Docs: https://firebase.google.com/docs/app-hosting/configure
+
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+
+env:
+  - variable: NODE_ENV
+    value: production
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_TELEMETRY_DISABLED
+    value: "1"
+    availability:
+      - BUILD
+      - RUNTIME
+  # Em produção no Firebase App Hosting, recomenda-se cadastrar AUTH_SECRET e DATABASE_URL
+  # no Cloud Secret Manager (ou nas variáveis de ambiente do App Hosting).
+  # - variable: AUTH_SECRET
+  #   secret: AUTH_SECRET
+  # - variable: DATABASE_URL
+  #   secret: DATABASE_URL

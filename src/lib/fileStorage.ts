@@ -1,0 +1,278 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser } from './types';
+
+export interface DatabaseSchema {
+  stores: StoreInfo[];
+  departments: DepartmentInfo[];
+  employees: EmployeeInfo[];
+  shifts: ShiftEntry[];
+  users?: StoredUser[];
+  lastUpdated: string;
+}
+
+const DATA_DIR = path.join(process.cwd(), 'data');
+const DB_FILE_PATH = path.join(DATA_DIR, 'app_database.json');
+const TMP_DATA_DIR = path.join(os.tmpdir(), 'escala-sbf-data');
+const TMP_DB_FILE_PATH = path.join(TMP_DATA_DIR, 'app_database.json');
+const AUTH_SECRET_FILE_PATH = path.join(DATA_DIR, '.auth_secret');
+const TMP_AUTH_SECRET_FILE_PATH = path.join(TMP_DATA_DIR, '.auth_secret');
+
+// Dados Padrão Iniciais do Grupo SBF (Lojas, Setores e Colaboradores)
+const INITIAL_STORES: StoreInfo[] = [
+  {
+    id: 'store-1',
+    code: 'CENT-101',
+    name: 'Centauro - Shopping Anália Franco',
+    brand: 'Centauro',
+    city: 'São Paulo - SP'
+  },
+  {
+    id: 'store-2',
+    code: 'NIKE-204',
+    name: 'Nike Store - Shopping Morumbi',
+    brand: 'Nike',
+    city: 'São Paulo - SP'
+  },
+  {
+    id: 'store-3',
+    code: 'CENT-305',
+    name: 'Centauro - Barra Shopping',
+    brand: 'Centauro',
+    city: 'Rio de Janeiro - RJ'
+  }
+];
+
+const INITIAL_DEPARTMENTS: DepartmentInfo[] = [
+  // Loja 1 (Centauro Anália Franco)
+  { id: 'dept-1', name: 'Vendas & Atendimento', storeId: 'store-1' },
+  { id: 'dept-1-calcados', name: 'Calçados', storeId: 'store-1', leaderName: 'Líder de Calçados', defaultEntryTime: '10:00', defaultBreakTime: '14:00 - 15:00', defaultExitTime: '19:48' },
+  { id: 'dept-2', name: 'Caixa & Frente de Loja', storeId: 'store-1' },
+  { id: 'dept-3', name: 'Estoque & Operações', storeId: 'store-1' },
+
+  // Loja 2 (Nike Morumbi)
+  { id: 'dept-4', name: 'Vendas Running & Performance', storeId: 'store-2' },
+  { id: 'dept-2-calcados', name: 'Calçados', storeId: 'store-2', leaderName: 'Líder de Calçados', defaultEntryTime: '10:00', defaultBreakTime: '14:00 - 15:00', defaultExitTime: '19:48' },
+  { id: 'dept-5', name: 'Caixa & Atendimento Nike', storeId: 'store-2' },
+  { id: 'dept-6', name: 'Estoque & Sneakers', storeId: 'store-2' },
+
+  // Loja 3 (Centauro Barra Shopping)
+  { id: 'dept-7', name: 'Vendas Calçados & Esportes', storeId: 'store-3' },
+  { id: 'dept-3-calcados', name: 'Calçados', storeId: 'store-3', leaderName: 'Líder de Calçados', defaultEntryTime: '10:00', defaultBreakTime: '14:00 - 15:00', defaultExitTime: '19:48' },
+  { id: 'dept-8', name: 'Caixa & Crediário', storeId: 'store-3' },
+  { id: 'dept-9', name: 'Logística de Loja', storeId: 'store-3' }
+];
+
+const INITIAL_EMPLOYEES: EmployeeInfo[] = [
+  // Loja 1 - Centauro Anália Franco (Regime exclusivo 5x2)
+  { id: 'emp-1', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-101', name: 'Carlos Eduardo Lima', role: 'Vendedor Líder', departmentId: 'dept-1', departmentName: 'Vendas & Atendimento', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 1, secondPreferredWeekdayOff: 2 },
+  { id: 'emp-2', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-102', name: 'Mariana Souza Santos', role: 'Vendedora Calçados', departmentId: 'dept-1', departmentName: 'Vendas & Atendimento', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 2, secondPreferredWeekdayOff: 3 },
+  { id: 'emp-3', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-103', name: 'Rafael Torres Mendes', role: 'Assistente de Vendas', departmentId: 'dept-1', departmentName: 'Vendas & Atendimento', regime: '5x2', entryTime: '12:12', breakTime: '17:00 - 18:00', exitTime: '22:00', preferredWeekdayOff: 3, secondPreferredWeekdayOff: 4 },
+  { id: 'emp-4', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-104', name: 'Beatriz Alencar', role: 'Vendedora Vestuário', departmentId: 'dept-1', departmentName: 'Vendas & Atendimento', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 6 },
+  
+  { id: 'emp-5', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-201', name: 'Juliana Paes Silva', role: 'Operadora de Caixa Líder', departmentId: 'dept-2', departmentName: 'Caixa & Frente de Loja', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 2, secondPreferredWeekdayOff: 3 },
+  { id: 'emp-6', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-202', name: 'Fernanda Rocha', role: 'Operadora de Caixa', departmentId: 'dept-2', departmentName: 'Caixa & Frente de Loja', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 1 },
+  { id: 'emp-7', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-203', name: 'Patrícia Costa Ribeiro', role: 'Operadora de Caixa', departmentId: 'dept-2', departmentName: 'Caixa & Frente de Loja', regime: '5x2', entryTime: '12:12', breakTime: '17:00 - 18:00', exitTime: '22:00', preferredWeekdayOff: 4, secondPreferredWeekdayOff: 5 },
+
+  { id: 'emp-8', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-301', name: 'Camila Santos Gomes', role: 'Estoquista Sênior', departmentId: 'dept-3', departmentName: 'Estoque & Operações', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 6 },
+  { id: 'emp-9', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-302', name: 'Gabriel Martins Alves', role: 'Fiscal de Loja', departmentId: 'dept-3', departmentName: 'Estoque & Operações', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 5, secondPreferredWeekdayOff: 6 },
+  { id: 'emp-10', storeId: 'store-1', storeName: 'Centauro - Shopping Anália Franco', matricula: 'SBF-303', name: 'Rodrigo Medeiros', role: 'Gerente de Loja', departmentId: 'dept-3', departmentName: 'Estoque & Operações', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 6 },
+
+  // Loja 2 - Nike Store Morumbi
+  { id: 'emp-201', storeId: 'store-2', storeName: 'Nike Store - Shopping Morumbi', matricula: 'NIKE-101', name: 'Lucas Vasconcelos', role: 'Vendedor Running Specialist', departmentId: 'dept-4', departmentName: 'Vendas Running & Performance', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 1, secondPreferredWeekdayOff: 2 },
+  { id: 'emp-202', storeId: 'store-2', storeName: 'Nike Store - Shopping Morumbi', matricula: 'NIKE-102', name: 'Thaís Rezende', role: 'Vendedora Training & Lifestyle', departmentId: 'dept-4', departmentName: 'Vendas Running & Performance', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 6 },
+  { id: 'emp-203', storeId: 'store-2', storeName: 'Nike Store - Shopping Morumbi', matricula: 'NIKE-201', name: 'Bruno Oliveira', role: 'Atendente de Caixa Nike', departmentId: 'dept-5', departmentName: 'Caixa & Atendimento Nike', regime: '5x2', entryTime: '12:12', breakTime: '17:00 - 18:00', exitTime: '22:00', preferredWeekdayOff: 3, secondPreferredWeekdayOff: 4 },
+  { id: 'emp-204', storeId: 'store-2', storeName: 'Nike Store - Shopping Morumbi', matricula: 'NIKE-301', name: 'Aline Fontes', role: 'Líder de Estoque & Sneakers', departmentId: 'dept-6', departmentName: 'Estoque & Sneakers', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 4, secondPreferredWeekdayOff: 5 },
+  { id: 'emp-205', storeId: 'store-2', storeName: 'Nike Store - Shopping Morumbi', matricula: 'NIKE-302', name: 'Marcos Vinicius', role: 'Gerente Nike Store', departmentId: 'dept-4', departmentName: 'Vendas Running & Performance', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 1 },
+
+  // Loja 3 - Centauro Barra Shopping
+  { id: 'emp-301', storeId: 'store-3', storeName: 'Centauro - Barra Shopping', matricula: 'BARRA-101', name: 'Diego Ferreira', role: 'Vendedor Futebol & Praia', departmentId: 'dept-7', departmentName: 'Vendas Calçados & Esportes', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 2, secondPreferredWeekdayOff: 3 },
+  { id: 'emp-302', storeId: 'store-3', storeName: 'Centauro - Barra Shopping', matricula: 'BARRA-102', name: 'Larissa Manoela Souza', role: 'Operadora de Caixa', departmentId: 'dept-8', departmentName: 'Caixa & Crediário', regime: '5x2', entryTime: '08:00', breakTime: '12:00 - 13:00', exitTime: '17:48', preferredWeekdayOff: 0, secondPreferredWeekdayOff: 6 },
+  { id: 'emp-303', storeId: 'store-3', storeName: 'Centauro - Barra Shopping', matricula: 'BARRA-103', name: 'Renato Silva', role: 'Estoquista de Loja', departmentId: 'dept-9', departmentName: 'Logística de Loja', regime: '5x2', entryTime: '10:00', breakTime: '13:00 - 14:00', exitTime: '19:48', preferredWeekdayOff: 4, secondPreferredWeekdayOff: 5 }
+];
+
+let memoryCache: DatabaseSchema | null = null;
+let cachedRuntimeSecret: string | null = null;
+
+function resolveReadableDbPath(): string {
+  // Em ambientes serverless/container (ex.: Firebase App Hosting), se já houver gravação em /tmp, prioriza ela
+  if (fs.existsSync(TMP_DB_FILE_PATH) && process.env.NODE_ENV === 'production') {
+    return TMP_DB_FILE_PATH;
+  }
+  return DB_FILE_PATH;
+}
+
+function ensureDataFile(): DatabaseSchema {
+  try {
+    const readPath = resolveReadableDbPath();
+
+    if (!fs.existsSync(readPath)) {
+      const initialDb: DatabaseSchema = {
+        stores: INITIAL_STORES,
+        departments: INITIAL_DEPARTMENTS,
+        employees: INITIAL_EMPLOYEES,
+        shifts: [],
+        lastUpdated: new Date().toISOString()
+      };
+      flushToDisk(initialDb);
+      return initialDb;
+    }
+
+    const fileContent = fs.readFileSync(readPath, 'utf-8');
+    const parsed: DatabaseSchema = JSON.parse(fileContent);
+
+    // Garantir integridade mínima se o arquivo estiver incompleto
+    if (!parsed.stores || !Array.isArray(parsed.stores)) parsed.stores = INITIAL_STORES;
+    if (!parsed.departments || !Array.isArray(parsed.departments)) parsed.departments = INITIAL_DEPARTMENTS;
+    if (!parsed.employees || !Array.isArray(parsed.employees)) parsed.employees = INITIAL_EMPLOYEES;
+    if (!parsed.shifts || !Array.isArray(parsed.shifts)) parsed.shifts = [];
+
+    memoryCache = parsed;
+    return parsed;
+  } catch (err) {
+    console.error('Erro ao ler banco de dados em arquivo (data/app_database.json):', err);
+    if (!memoryCache) {
+      memoryCache = {
+        stores: INITIAL_STORES,
+        departments: INITIAL_DEPARTMENTS,
+        employees: INITIAL_EMPLOYEES,
+        shifts: [],
+        lastUpdated: new Date().toISOString()
+      };
+    }
+    return memoryCache;
+  }
+}
+
+function flushToDisk(data: DatabaseSchema): void {
+  data.lastUpdated = new Date().toISOString();
+  memoryCache = data;
+  const serialized = JSON.stringify(data, null, 2);
+
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(DB_FILE_PATH, serialized, 'utf-8');
+    return;
+  } catch {
+    // Fallback automático para /tmp em containers somente-leitura (Firebase App Hosting / Cloud Run)
+  }
+
+  try {
+    if (!fs.existsSync(TMP_DATA_DIR)) {
+      fs.mkdirSync(TMP_DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(TMP_DB_FILE_PATH, serialized, 'utf-8');
+  } catch (err) {
+    console.error('Erro ao persistir banco de dados em arquivo:', err);
+  }
+}
+
+// --- MÉTODOS PÚBLICOS DE ACESSO E PERSISTÊNCIA PERMANENTE ---
+
+export function readDatabase(): DatabaseSchema {
+  return ensureDataFile();
+}
+
+export function writeDatabase(data: DatabaseSchema): void {
+  flushToDisk(data);
+}
+
+// LOJAS
+export function getPersistedStores(): StoreInfo[] {
+  const db = ensureDataFile();
+  return db.stores;
+}
+
+export function savePersistedStores(stores: StoreInfo[]): void {
+  const db = ensureDataFile();
+  db.stores = stores;
+  flushToDisk(db);
+}
+
+// DEPARTAMENTOS
+export function getPersistedDepartments(): DepartmentInfo[] {
+  const db = ensureDataFile();
+  return db.departments;
+}
+
+export function savePersistedDepartments(departments: DepartmentInfo[]): void {
+  const db = ensureDataFile();
+  db.departments = departments;
+  flushToDisk(db);
+}
+
+// COLABORADORES
+export function getPersistedEmployees(): EmployeeInfo[] {
+  const db = ensureDataFile();
+  return db.employees;
+}
+
+export function savePersistedEmployees(employees: EmployeeInfo[]): void {
+  const db = ensureDataFile();
+  db.employees = employees;
+  flushToDisk(db);
+}
+
+// TURNOS / ESCALAS
+export function getPersistedShifts(): ShiftEntry[] {
+  const db = ensureDataFile();
+  return db.shifts;
+}
+
+export function savePersistedShifts(shifts: ShiftEntry[]): void {
+  const db = ensureDataFile();
+  db.shifts = shifts;
+  flushToDisk(db);
+}
+
+// USUÁRIOS E AUTENTICAÇÃO
+export function getPersistedUsers(): StoredUser[] {
+  const db = ensureDataFile();
+  return Array.isArray(db.users) ? db.users : [];
+}
+
+export function savePersistedUsers(users: StoredUser[]): void {
+  const db = ensureDataFile();
+  db.users = users;
+  flushToDisk(db);
+}
+
+export function getOrCreateAuthSecret(): string {
+  if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.length >= 16) {
+    return process.env.AUTH_SECRET;
+  }
+  if (cachedRuntimeSecret) {
+    return cachedRuntimeSecret;
+  }
+  for (const candidate of [AUTH_SECRET_FILE_PATH, TMP_AUTH_SECRET_FILE_PATH]) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const stored = fs.readFileSync(candidate, 'utf-8').trim();
+        if (stored.length >= 16) {
+          cachedRuntimeSecret = stored;
+          return stored;
+        }
+      }
+    } catch {
+      // ignora erro de leitura
+    }
+  }
+  const crypto = require('crypto');
+  const secret: string = crypto.randomBytes(32).toString('hex');
+  cachedRuntimeSecret = secret;
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(AUTH_SECRET_FILE_PATH, secret, 'utf-8');
+  } catch {
+    try {
+      if (!fs.existsSync(TMP_DATA_DIR)) fs.mkdirSync(TMP_DATA_DIR, { recursive: true });
+      fs.writeFileSync(TMP_AUTH_SECRET_FILE_PATH, secret, 'utf-8');
+    } catch {
+      // mantém em memória
+    }
+  }
+  return secret;
+}

@@ -1,0 +1,68 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ShiftStatus {
+  TRABALHO
+  FOLGA
+  FOLGA_DOMINGO
+  FERIAS
+  ATESTADO
+}
+
+model Store {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  brand       String       @default("Centauro")
+  city        String
+  departments Department[]
+  employees   Employee[]
+  createdAt   DateTime     @default(now())
+}
+
+model Department {
+  id        String     @id @default(cuid())
+  name      String
+  storeId   String?
+  store     Store?     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  employees Employee[]
+}
+
+model Employee {
+  id                        String          @id @default(cuid())
+  matricula                 String          @unique
+  name                      String
+  role                      String?
+  storeId                   String?
+  store                     Store?          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  departmentId              String
+  department                Department      @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  regime                    String          @default("5x2")
+  entryTime                 String?         @default("08:00")
+  breakTime                 String?         @default("12:00 - 13:00")
+  exitTime                  String?         @default("17:48")
+  consecutiveSundays        Int             @default(0)
+  currentWorkStreak         Int             @default(0)
+  preferredWeekdayOff       Int             @default(0)
+  secondPreferredWeekdayOff Int?            @default(6)
+  createdAt                 DateTime        @default(now())
+  schedules                 ShiftSchedule[]
+}
+
+model ShiftSchedule {
+  id         String      @id @default(cuid())
+  employeeId String
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date       DateTime    @db.Date
+  status     ShiftStatus
+  notes      String?
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
