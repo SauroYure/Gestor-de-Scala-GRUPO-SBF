@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import FirebaseAnalyticsInit from '@/components/FirebaseAnalyticsInit';
 
 export const metadata: Metadata = {
   title: 'Gestor de Escala 5x2 CLT | GRUPO SBF',
@@ -23,6 +24,7 @@ export default function RootLayout({
         {/* Minimal Corporate Ambient Lighting */}
         <div className="fixed top-[-150px] right-[-100px] w-[500px] h-[300px] rounded-full bg-[#E31B23]/5 blur-[140px] pointer-events-none -z-10" />
 
+        <FirebaseAnalyticsInit />
         {children}
       </body>
     </html>

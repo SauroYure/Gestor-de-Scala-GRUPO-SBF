@@ -1,4 +1,4 @@
-# Configuração oficial para Firebase App Hosting (Next.js 14 + API Routes)
+# Configuração oficial para Firebase App Hosting (projeto: scala-grupo-sbf)
 # Docs: https://firebase.google.com/docs/app-hosting/configure
 
 runConfig:
@@ -16,6 +16,36 @@ env:
       - RUNTIME
   - variable: NEXT_TELEMETRY_DISABLED
     value: "1"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: scala-grupo-sbf
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: scala-grupo-sbf.firebaseapp.com
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: scala-grupo-sbf.firebasestorage.app
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+    value: "642035145835"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_APP_ID
+    value: 1:642035145835:web:8260a8cf0f3698765a652e
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID
+    value: G-MDY0SXRHP1
     availability:
       - BUILD
       - RUNTIME
