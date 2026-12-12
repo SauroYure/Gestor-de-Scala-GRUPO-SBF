@@ -285,10 +285,11 @@ export function getSessionFromRequest(request: NextRequest): AuthUser | null {
 
 export function attachSessionCookie(response: NextResponse, user: AuthUser): NextResponse {
   const token = createSessionToken(user);
+  const isSecureEnv = Boolean(process.env.VERCEL);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: false, // permite acesso em HTTP local (localhost e LAN 192.168.x.x)
+    secure: isSecureEnv,
     path: '/',
     maxAge: SESSION_MAX_AGE_SECONDS
   });
@@ -296,10 +297,11 @@ export function attachSessionCookie(response: NextResponse, user: AuthUser): Nex
 }
 
 export function clearSessionCookie(response: NextResponse): NextResponse {
+  const isSecureEnv = Boolean(process.env.VERCEL);
   response.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
-    secure: false,
+    secure: isSecureEnv,
     path: '/',
     maxAge: 0
   });

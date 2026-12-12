@@ -247,6 +247,17 @@ export function getOrCreateAuthSecret(): string {
   if (cachedRuntimeSecret) {
     return cachedRuntimeSecret;
   }
+  // Em ambientes serverless (Vercel / Cloud Run), múltiplas instâncias precisam da mesma chave
+  // para validar cookies de sessão caso AUTH_SECRET ainda não tenha sido configurado no painel.
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    const crypto = require('crypto');
+    const seed =
+      process.env.VERCEL_PROJECT_ID ||
+      process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
+      'grupo-sbf-escala-5x2-serverless-session-key';
+    cachedRuntimeSecret = crypto.createHash('sha256').update(`sbf-auth:${seed}`).digest('hex');
+    return cachedRuntimeSecret as string;
+  }
   for (const candidate of [AUTH_SECRET_FILE_PATH, TMP_AUTH_SECRET_FILE_PATH]) {
     try {
       if (fs.existsSync(candidate)) {

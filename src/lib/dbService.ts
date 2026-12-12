@@ -20,6 +20,11 @@ const DB_CHECK_INTERVAL_MS = 60000; // revalida a cada 60s
  * Verifica se a conexão com o banco Prisma está disponível com cache e timeout rápido
  */
 async function isDbAvailable(): Promise<boolean> {
+  if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.trim()) {
+    dbAvailableCache = false;
+    lastDbCheck = Date.now();
+    return false;
+  }
   const now = Date.now();
   if (dbAvailableCache !== null && now - lastDbCheck < DB_CHECK_INTERVAL_MS) {
     return dbAvailableCache;
