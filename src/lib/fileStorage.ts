@@ -204,9 +204,9 @@ export function writeDatabase(data: DatabaseSchema): void {
 }
 
 /**
- * Sincroniza leitura da nuvem (Cloud Firestore) antes de consultas/gravações na Vercel,
+ * Sincroniza leitura da nuvem (Vercel Storage: KV/Upstash Redis ou Postgres/Neon) antes de consultas/gravações,
  * garantindo que novas lojas, acessos, setores, colaboradores e escalas fiquem disponíveis
- * em todas as instâncias Serverless.
+ * em todas as instâncias Serverless da Vercel.
  */
 export async function ensureCloudHydrated(options?: {
   targetMonth?: string;
@@ -233,7 +233,7 @@ export async function ensureCloudHydrated(options?: {
 }
 
 /**
- * Persiste permanentemente as alterações na nuvem (Cloud Firestore) imediatamente após gravações.
+ * Persiste permanentemente as alterações na Vercel Storage imediatamente após gravações.
  */
 export async function syncCloudAfterWrite(options?: {
   syncCore?: boolean;

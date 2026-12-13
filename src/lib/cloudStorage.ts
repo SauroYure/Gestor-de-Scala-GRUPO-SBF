@@ -1,12 +1,6 @@
 import { DatabaseSchema } from './fileStorage';
+import { getPrismaClient, disablePrismaClient } from './prisma';
 import { ShiftEntry } from './types';
-
-const FIREBASE_PROJECT_ID =
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'scala-grupo-sbf';
-const FIREBASE_API_KEY =
-  process.env.NEXT_PUBLIC_FIREBASE_API_KEY || 'AIzaSyBXs5NgCYeomj6U-Lmd-7j9q-CTNuAFTuE';
-
-const FIRESTORE_BASE_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/sbf_app`;
 
 const CORE_HYDRATE_TTL_MS = 2500;
 const UNAVAILABLE_BACKOFF_MS = 60000;
@@ -15,27 +9,48 @@ const FETCH_TIMEOUT_MS = 4500;
 let lastCoreHydrateAt = 0;
 let cloudUnavailableUntil = 0;
 let lastCloudError: string | null = null;
+let pgTableEnsured = false;
 const loadedMonthsAt = new Map<string, number>();
 
+type StorageBackend = 'vercel-kv' | 'vercel-postgres' | 'none';
+
+function getKvConfig(): { url: string; token: string } | null {
+  const url = (
+    process.env.KV_REST_API_URL ||
+    process.env.UPSTASH_REDIS_REST_URL ||
+    ''
+  ).trim().replace(/\/+$/, '');
+  const token = (
+    process.env.KV_REST_API_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    ''
+  ).trim();
+  if (!url || !token) return null;
+  return { url, token };
+}
+
+function detectStorageBackend(): StorageBackend {
+  if (process.env.DISABLE_CLOUD_SYNC === 'true') return 'none';
+  if (getKvConfig()) return 'vercel-kv';
+  if (getPrismaClient()) return 'vercel-postgres';
+  return 'none';
+}
+
 export function isCloudSyncEnabled(): boolean {
-  if (process.env.DISABLE_CLOUD_SYNC === 'true') return false;
-  return Boolean(
-    process.env.VERCEL ||
-      process.env.NODE_ENV === 'production' ||
-      process.env.ENABLE_CLOUD_SYNC === 'true'
-  );
+  return detectStorageBackend() !== 'none';
 }
 
 export function getCloudSyncStatus(): {
   enabled: boolean;
   available: boolean;
-  projectId: string;
+  backend: StorageBackend;
   lastError: string | null;
 } {
+  const backend = detectStorageBackend();
   return {
-    enabled: isCloudSyncEnabled(),
-    available: isCloudSyncEnabled() && Date.now() >= cloudUnavailableUntil,
-    projectId: FIREBASE_PROJECT_ID,
+    enabled: backend !== 'none',
+    available: backend !== 'none' && Date.now() >= cloudUnavailableUntil,
+    backend,
     lastError: lastCloudError
   };
 }
@@ -54,44 +69,138 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   }
 }
 
-function docUrl(docId: string): string {
-  return `${FIRESTORE_BASE_URL}/${encodeURIComponent(docId)}?key=${encodeURIComponent(FIREBASE_API_KEY)}`;
-}
+// --- CAMADA ABSTRATA KEY-VALUE (VERCEL KV / UPSTASH REDIS OU VERCEL POSTGRES / NEON) ---
 
-async function readFirestoreDoc(docId: string): Promise<{ status: number; fields?: Record<string, any> }> {
-  const res = await fetchWithTimeout(docUrl(docId), { method: 'GET' });
-  if (res.status === 404) {
-    return { status: 404 };
-  }
-  if (!res.ok) {
-    const txt = await res.text().catch(() => '');
-    if (res.status === 403 || res.status === 400) {
-      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
-      lastCloudError = `Firestore HTTP ${res.status}: ${txt.slice(0, 180)}`;
-    }
-    return { status: res.status };
-  }
-  const data = await res.json();
-  return { status: 200, fields: data.fields || {} };
-}
-
-async function writeFirestoreDoc(docId: string, fields: Record<string, any>): Promise<boolean> {
-  const res = await fetchWithTimeout(docUrl(docId), {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields })
-  });
-  if (!res.ok) {
-    const txt = await res.text().catch(() => '');
-    if (res.status === 403 || res.status === 400) {
-      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
-      lastCloudError = `Firestore write HTTP ${res.status}: ${txt.slice(0, 180)}`;
-    }
+async function ensurePostgresStateTable(): Promise<boolean> {
+  if (pgTableEnsured) return true;
+  const prisma = getPrismaClient();
+  if (!prisma) return false;
+  try {
+    await prisma.$executeRawUnsafe(
+      `CREATE TABLE IF NOT EXISTS sbf_app_state (
+        doc_key TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`
+    );
+    pgTableEnsured = true;
+    return true;
+  } catch (err: any) {
+    cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+    lastCloudError = `Postgres init error: ${err?.message || 'connection failed'}`;
+    void disablePrismaClient();
     return false;
   }
-  cloudUnavailableUntil = 0;
-  lastCloudError = null;
-  return true;
+}
+
+async function readCloudKey(key: string): Promise<{ found: boolean; value?: string; ok: boolean }> {
+  const backend = detectStorageBackend();
+
+  if (backend === 'vercel-kv') {
+    const kv = getKvConfig()!;
+    try {
+      const res = await fetchWithTimeout(`${kv.url}/get/${encodeURIComponent(`sbf_app:${key}`)}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${kv.token}` }
+      });
+      if (!res.ok) {
+        cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+        lastCloudError = `Vercel KV read HTTP ${res.status}`;
+        return { found: false, ok: false };
+      }
+      const data = await res.json();
+      if (data.result === null || data.result === undefined) {
+        return { found: false, ok: true };
+      }
+      const val = typeof data.result === 'string' ? data.result : JSON.stringify(data.result);
+      return { found: true, value: val, ok: true };
+    } catch (err: any) {
+      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+      lastCloudError = `Vercel KV read error: ${err?.message || 'timeout'}`;
+      return { found: false, ok: false };
+    }
+  }
+
+  if (backend === 'vercel-postgres') {
+    const ready = await ensurePostgresStateTable();
+    if (!ready) return { found: false, ok: false };
+    const prisma = getPrismaClient();
+    if (!prisma) return { found: false, ok: false };
+    try {
+      const rows = (await prisma.$queryRawUnsafe(
+        `SELECT payload FROM sbf_app_state WHERE doc_key = $1 LIMIT 1`,
+        key
+      )) as Array<{ payload: string }>;
+      if (!rows || rows.length === 0) {
+        return { found: false, ok: true };
+      }
+      return { found: true, value: rows[0].payload, ok: true };
+    } catch (err: any) {
+      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+      lastCloudError = `Postgres read error: ${err?.message || 'query failed'}`;
+      void disablePrismaClient();
+      return { found: false, ok: false };
+    }
+  }
+
+  return { found: false, ok: false };
+}
+
+async function writeCloudKey(key: string, value: string, updatedAt: string): Promise<boolean> {
+  const backend = detectStorageBackend();
+
+  if (backend === 'vercel-kv') {
+    const kv = getKvConfig()!;
+    try {
+      const res = await fetchWithTimeout(kv.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${kv.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(['SET', `sbf_app:${key}`, value])
+      });
+      if (!res.ok) {
+        cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+        lastCloudError = `Vercel KV write HTTP ${res.status}`;
+        return false;
+      }
+      cloudUnavailableUntil = 0;
+      lastCloudError = null;
+      return true;
+    } catch (err: any) {
+      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+      lastCloudError = `Vercel KV write error: ${err?.message || 'timeout'}`;
+      return false;
+    }
+  }
+
+  if (backend === 'vercel-postgres') {
+    const ready = await ensurePostgresStateTable();
+    if (!ready) return false;
+    const prisma = getPrismaClient();
+    if (!prisma) return false;
+    try {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO sbf_app_state (doc_key, payload, updated_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (doc_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at`,
+        key,
+        value,
+        updatedAt
+      );
+      cloudUnavailableUntil = 0;
+      lastCloudError = null;
+      return true;
+    } catch (err: any) {
+      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+      lastCloudError = `Postgres write error: ${err?.message || 'upsert failed'}`;
+      void disablePrismaClient();
+      return false;
+    }
+  }
+
+  return false;
 }
 
 function groupShiftsByMonth(shifts: ShiftEntry[]): Map<string, ShiftEntry[]> {
@@ -106,8 +215,8 @@ function groupShiftsByMonth(shifts: ShiftEntry[]): Map<string, ShiftEntry[]> {
 }
 
 /**
- * Grava na nuvem (Cloud Firestore) as entidades principais (lojas, setores, colaboradores, usuários)
- * e/ou os meses de turnos alterados, mantendo persistência permanente entre instâncias Serverless da Vercel.
+ * Persiste permanentemente na Vercel Storage (Vercel KV/Upstash Redis ou Vercel Postgres/Neon)
+ * as lojas, setores, colaboradores, acessos e turnos alterados.
  */
 export async function persistDatabaseToCloud(
   db: DatabaseSchema,
@@ -117,6 +226,7 @@ export async function persistDatabaseToCloud(
   if (Date.now() < cloudUnavailableUntil) return false;
 
   const { syncCore = true, shiftMonths, syncAllMonths = false } = options;
+  const updatedAt = db.lastUpdated || new Date().toISOString();
 
   try {
     const byMonth = groupShiftsByMonth(db.shifts || []);
@@ -131,12 +241,9 @@ export async function persistDatabaseToCloud(
         employees: db.employees || [],
         users: db.users || [],
         months: allMonthKeys,
-        lastUpdated: db.lastUpdated || new Date().toISOString()
+        lastUpdated: updatedAt
       });
-      const wroteCore = await writeFirestoreDoc('core', {
-        payload: { stringValue: corePayload },
-        lastUpdated: { stringValue: db.lastUpdated || new Date().toISOString() }
-      });
+      const wroteCore = await writeCloudKey('core', corePayload, updatedAt);
       if (!wroteCore) return false;
       lastCoreHydrateAt = Date.now();
     }
@@ -149,11 +256,7 @@ export async function persistDatabaseToCloud(
 
     for (const ym of monthsToWrite) {
       const monthShifts = byMonth.get(ym) || [];
-      const wroteMonth = await writeFirestoreDoc(`shifts_${ym}`, {
-        month: { stringValue: ym },
-        payload: { stringValue: JSON.stringify(monthShifts) },
-        lastUpdated: { stringValue: db.lastUpdated || new Date().toISOString() }
-      });
+      const wroteMonth = await writeCloudKey(`shifts_${ym}`, JSON.stringify(monthShifts), updatedAt);
       if (!wroteMonth) {
         ok = false;
       } else {
@@ -163,15 +266,15 @@ export async function persistDatabaseToCloud(
 
     return ok;
   } catch (err: any) {
-    lastCloudError = err?.message || 'Erro de rede ao salvar no Firestore';
+    lastCloudError = err?.message || 'Erro ao persistir na Vercel Storage';
     return false;
   }
 }
 
 /**
- * Hidrata o cache em memória a partir do Cloud Firestore antes de leituras/escritas.
- * - Na primeira execução com Firestore vazio (404), faz seed automático com o banco inicial.
- * - Em caso de Firestore ainda desativado (403), entra em backoff e mantém fallback local/bundle sem quebrar o sistema.
+ * Hidrata o cache em memória a partir da Vercel Storage antes de leituras/escritas.
+ * - Se o banco na Vercel estiver conectado e vazio, faz seed automático com todas as lojas e escalas iniciais.
+ * - Se ainda não houver banco conectado na aba Storage da Vercel, opera normalmente com JSON local/bundle sem travar.
  */
 export async function hydrateDatabaseFromCloud(
   currentDb: DatabaseSchema,
@@ -193,7 +296,7 @@ export async function hydrateDatabaseFromCloud(
   }
 
   try {
-    let nextDb: DatabaseSchema = {
+    const nextDb: DatabaseSchema = {
       ...currentDb,
       stores: [...(currentDb.stores || [])],
       departments: [...(currentDb.departments || [])],
@@ -205,17 +308,14 @@ export async function hydrateDatabaseFromCloud(
     let updated = false;
 
     if (needCore) {
-      const coreRes = await readFirestoreDoc('core');
-      if (coreRes.status === 404) {
-        // Primeira vez com Firestore ativo: enviar o banco atual (lojas, times, colaboradores, usuários e escalas)
+      const coreRes = await readCloudKey('core');
+      if (!coreRes.ok) return false;
+      if (!coreRes.found) {
         await persistDatabaseToCloud(currentDb, { syncCore: true, syncAllMonths: true });
         return true;
       }
-      if (coreRes.status !== 200 || !coreRes.fields?.payload?.stringValue) {
-        return false;
-      }
 
-      const parsedCore = JSON.parse(coreRes.fields.payload.stringValue);
+      const parsedCore = JSON.parse(coreRes.value!);
       if (Array.isArray(parsedCore.stores) && parsedCore.stores.length > 0) {
         nextDb.stores = parsedCore.stores;
       }
@@ -236,9 +336,9 @@ export async function hydrateDatabaseFromCloud(
     }
 
     if (needMonth && targetMonth) {
-      const monthRes = await readFirestoreDoc(`shifts_${targetMonth}`);
-      if (monthRes.status === 200 && monthRes.fields?.payload?.stringValue) {
-        const cloudMonthShifts: ShiftEntry[] = JSON.parse(monthRes.fields.payload.stringValue);
+      const monthRes = await readCloudKey(`shifts_${targetMonth}`);
+      if (monthRes.ok && monthRes.found && monthRes.value) {
+        const cloudMonthShifts: ShiftEntry[] = JSON.parse(monthRes.value);
         if (Array.isArray(cloudMonthShifts)) {
           nextDb.shifts = [
             ...nextDb.shifts.filter((s) => !s.date.startsWith(targetMonth)),
@@ -247,7 +347,7 @@ export async function hydrateDatabaseFromCloud(
           loadedMonthsAt.set(targetMonth, Date.now());
           updated = true;
         }
-      } else if (monthRes.status === 404) {
+      } else if (monthRes.ok && !monthRes.found) {
         loadedMonthsAt.set(targetMonth, Date.now());
       }
     }
@@ -258,7 +358,7 @@ export async function hydrateDatabaseFromCloud(
 
     return true;
   } catch (err: any) {
-    lastCloudError = err?.message || 'Erro ao hidratar Firestore';
+    lastCloudError = err?.message || 'Erro ao carregar dados da Vercel Storage';
     return false;
   }
 }

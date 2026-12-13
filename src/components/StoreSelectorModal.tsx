@@ -77,8 +77,8 @@ export default function StoreSelectorModal({
         const accountEmail = data.storeAccount?.email || `${data.store.code.toLowerCase()}@gruposbf.com.br`;
         const usedPass = accessPassword.trim() || 'sbf@2026';
         const cloudInfo = data.cloudSaved
-          ? ' Salva permanentemente na nuvem!'
-          : ' (Ative o Cloud Firestore no Firebase para persistir entre reinícios da Vercel.)';
+          ? ' Salva permanentemente no banco da Vercel!'
+          : ' (Conecte um banco na aba Storage da Vercel para manter salvo após reinícios do servidor.)';
         setSuccessMsg(
           `Filial "${data.store.name}" cadastrada com 5 times padrão! Acesso: ${accountEmail} (senha: ${usedPass}).${cloudInfo}`
         );

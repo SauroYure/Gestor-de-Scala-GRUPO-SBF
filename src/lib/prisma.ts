@@ -14,7 +14,12 @@ export function getPrismaClient(): PrismaClientType | null {
     return null;
   }
 
-  const dbUrl = process.env.DATABASE_URL?.trim();
+  const dbUrl = (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    ''
+  ).trim();
   if (!dbUrl) {
     return null;
   }
@@ -33,6 +38,7 @@ export function getPrismaClient(): PrismaClientType | null {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { PrismaClient } = require('@prisma/client');
     const client: PrismaClientType = new PrismaClient({
+      datasources: { db: { url: dbUrl } },
       log: ['error']
     });
     globalForPrisma.prisma = client;
