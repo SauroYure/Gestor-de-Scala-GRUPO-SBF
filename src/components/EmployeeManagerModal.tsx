@@ -44,43 +44,45 @@ const WEEKDAY_OPTIONS = [
 ];
 
 const STORE_ROLES_PRESETS = [
-  'Vendedor(a)',
-  'Operador(a) de Caixa',
-  'Líder de Loja',
+  'Autosserviço (Abertura)',
+  'Autosserviço (Fechamento)',
+  'Líder de Estoque',
   'Estoquista',
-  'Assistente de Vendas',
-  'Fiscal de Loja',
-  'Gerente de Loja'
+  'Supervisor VM',
+  'Operador(a) de Caixa',
+  'Extra (Abertura)',
+  'Extra (Fechamento)',
+  'Líder de Loja'
 ];
 
 const SHIFT_PRESETS = [
   {
-    label: 'Comercial / Adm (08:00 às 17:48)',
-    entry: '08:00',
-    breakT: '12:00 - 13:00',
-    exit: '17:48',
-    desc: '5x2 Manhã/Tarde (8h48 trab. + 1h int.)'
+    label: 'Estoque / VM (08:50 às 18:05)',
+    entry: '08:50',
+    breakT: '13:00 - 14:00',
+    exit: '18:05',
+    desc: '5x2 Estoque e Visual Merchandising'
   },
   {
-    label: 'Abertura Shopping (10:00 às 19:48)',
-    entry: '10:00',
+    label: 'Abertura Autosserviço (09:50 às 19:05)',
+    entry: '09:50',
     breakT: '14:00 - 15:00',
-    exit: '19:48',
-    desc: '5x2 Diurno (8h48 trab. + 1h int.)'
+    exit: '19:05',
+    desc: '5x2 Abertura / Horário Único'
   },
   {
-    label: 'Intermediário (11:12 às 21:00)',
-    entry: '11:12',
-    breakT: '15:00 - 16:00',
-    exit: '21:00',
-    desc: '5x2 Tarde (8h48 trab. + 1h int.)'
+    label: 'Fechamento Autosserviço (13:27 às 22:30)',
+    entry: '13:27',
+    breakT: '17:00 - 18:00',
+    exit: '22:30',
+    desc: '5x2 Fechamento Padrão'
   },
   {
-    label: 'Fechamento Shopping (12:12 às 22:00)',
-    entry: '12:12',
-    breakT: '16:30 - 17:30',
-    exit: '22:00',
-    desc: '5x2 Noite (8h48 trab. + 1h int.)'
+    label: 'Fechamento Estendido (14:27 às 23:30)',
+    entry: '14:27',
+    breakT: '18:00 - 19:00',
+    exit: '23:30',
+    desc: '5x2 Horário Estendido / Datas Especiais'
   }
 ];
 
