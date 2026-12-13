@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -271,7 +272,6 @@ export function getOrCreateAuthSecret(): string {
   // Em ambientes serverless (Vercel / Cloud Run), múltiplas instâncias precisam da mesma chave
   // determinística para validar cookies de sessão caso AUTH_SECRET não tenha sido configurado.
   if (isServerlessEnv() || process.env.NODE_ENV === 'production') {
-    const crypto = require('crypto');
     cachedRuntimeSecret = crypto
       .createHash('sha256')
       .update('sbf-auth:grupo-sbf-escala-5x2-serverless-session-key-v1')
@@ -291,7 +291,6 @@ export function getOrCreateAuthSecret(): string {
       // ignora erro de leitura
     }
   }
-  const crypto = require('crypto');
   const secret: string = crypto.randomBytes(32).toString('hex');
   cachedRuntimeSecret = secret;
   try {
