@@ -46,6 +46,8 @@ const WEEKDAY_OPTIONS = [
 const STORE_ROLES_PRESETS = [
   'Autosserviço (Abertura)',
   'Autosserviço (Fechamento)',
+  'Calçados (Abertura)',
+  'Calçados (Fechamento)',
   'Líder de Estoque',
   'Estoquista',
   'Supervisor VM',
