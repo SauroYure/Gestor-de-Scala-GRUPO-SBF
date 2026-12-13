@@ -50,11 +50,14 @@ async function isDbAvailable(): Promise<boolean> {
   }
 }
 
-function resolveSecondOffDay(pref1: number, second?: number | null): number {
-  if (second !== undefined && second !== null && second !== pref1) {
+function resolveSecondOffDay(pref1: number, second?: number | null): number | null {
+  if (second === null || second === undefined) {
+    return null; // 2ª folga a escolher pela empresa (automática/dinâmica)
+  }
+  if (Number.isInteger(second) && second >= 0 && second <= 6 && second !== pref1) {
     return second;
   }
-  return pref1 === 0 ? 6 : 0;
+  return null;
 }
 
 // --- GERENCIAMENTO DE LOJAS / FILIAIS (PERSISTÊNCIA PERMANENTE EM ARQUIVO / BANCO) ---
@@ -425,7 +428,7 @@ export async function createEmployee(data: {
   breakTime?: string;
   exitTime?: string;
   preferredWeekdayOff?: number;
-  secondPreferredWeekdayOff?: number;
+  secondPreferredWeekdayOff?: number | null;
 }): Promise<EmployeeInfo> {
   const stores = getPersistedStores();
   const depts = getPersistedDepartments();
@@ -547,7 +550,7 @@ export async function updateEmployee(
     breakTime: string;
     exitTime: string;
     preferredWeekdayOff: number;
-    secondPreferredWeekdayOff: number;
+    secondPreferredWeekdayOff: number | null;
   }>
 ): Promise<EmployeeInfo | null> {
   const prisma = getPrismaClient();

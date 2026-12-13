@@ -603,7 +603,7 @@ export default function HomePage() {
     csvLines.push([escapeCsv('CERTIFICAÇÃO DE CONFORMIDADE TRABALHISTA CLT:'), escapeCsv('')].join(';'));
     csvLines.push([escapeCsv('1.'), escapeCsv('Escala estruturada com garantia de descanso de 24h consecutivas (Artigo 67 da CLT).')].join(';'));
     csvLines.push([escapeCsv('2.'), escapeCsv('Quadro de trabalho sujeito a afixação visível em loja conforme Artigo 74 § 2º da CLT.')].join(';'));
-    csvLines.push([escapeCsv('3.'), escapeCsv('Respeito ao regime exclusivo 5x2: máximo de 5 dias contínuos de labor com 2 folgas semanais obrigatórias.')].join(';'));
+    csvLines.push([escapeCsv('3.'), escapeCsv('Respeito ao regime exclusivo 5x2: máximo de 5 dias contínuos de labor com 1 folga fixa semanal + 1 folga escolhida pela empresa.')].join(';'));
     csvLines.push([escapeCsv('4.'), escapeCsv('Abertura diária obrigatória de todas as lojas em todos os dias do ano, com fechamento exclusivo no Natal (25/12) e Ano Novo (01/01).')].join(';'));
 
     // GERAÇÃO DO ARQUIVO COM UTF-8 BOM E CRLF
@@ -1117,10 +1117,10 @@ export default function HomePage() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs text-[#9CA3AF]">
           <div className="bg-[#11161D] p-3.5 rounded-xl border border-[#252B35] hover:border-[#3E4756] transition">
             <strong className="text-[#00C781] font-heading font-semibold block mb-1">
-              1. Escala 5x2 (2 Folgas/Sem)
+              1. Escala 5x2 (1 Fixa + 1 Empresa)
             </strong>
             <p className="leading-relaxed">
-              Cada colaborador trabalha 5 dias por semana com 2 dias de descanso semanal remunerado garantidos.
+              Cada colaborador tem 1 folga fixa semanal e a 2ª folga é escolhida pela empresa conforme a demanda da loja (editável na grade).
             </p>
           </div>
           <div className="bg-[#11141D] p-3.5 rounded-xl border border-[#252B35] hover:border-[#3E4756] transition">

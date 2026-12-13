@@ -9,8 +9,8 @@ const mockEmployees: EmployeeInfo[] = [
     name: 'Carlos Oliveira',
     departmentId: 'dept-1',
     regime: '5x2',
-    preferredWeekdayOff: 0, // Domingo
-    secondPreferredWeekdayOff: 6 // Sábado
+    preferredWeekdayOff: 0, // Folga Fixa: Domingo
+    secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
   },
   {
     id: 'emp-2',
@@ -18,8 +18,8 @@ const mockEmployees: EmployeeInfo[] = [
     name: 'Mariana Silva',
     departmentId: 'dept-1',
     regime: '5x2',
-    preferredWeekdayOff: 1, // Segunda
-    secondPreferredWeekdayOff: 2 // Terça
+    preferredWeekdayOff: 1, // Folga Fixa: Segunda
+    secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
   },
   {
     id: 'emp-3',
@@ -27,8 +27,8 @@ const mockEmployees: EmployeeInfo[] = [
     name: 'Rafael Santos',
     departmentId: 'dept-1',
     regime: '5x2',
-    preferredWeekdayOff: 2, // Terça
-    secondPreferredWeekdayOff: 3 // Quarta
+    preferredWeekdayOff: 2, // Folga Fixa: Terça
+    secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
   },
   {
     id: 'emp-4',
@@ -36,8 +36,8 @@ const mockEmployees: EmployeeInfo[] = [
     name: 'Juliana Costa',
     departmentId: 'dept-1',
     regime: '5x2',
-    preferredWeekdayOff: 3, // Quarta
-    secondPreferredWeekdayOff: 4 // Quinta
+    preferredWeekdayOff: 3, // Folga Fixa: Quarta
+    secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
   },
   {
     id: 'emp-5',
@@ -45,8 +45,8 @@ const mockEmployees: EmployeeInfo[] = [
     name: 'Lucas Souza',
     departmentId: 'dept-1',
     regime: '5x2',
-    preferredWeekdayOff: 4, // Quinta
-    secondPreferredWeekdayOff: 5 // Sexta
+    preferredWeekdayOff: 4, // Folga Fixa: Quinta
+    secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
   },
   {
     id: 'emp-6',
@@ -54,22 +54,22 @@ const mockEmployees: EmployeeInfo[] = [
     name: 'Beatriz Lima',
     departmentId: 'dept-1',
     regime: '5x2',
-    preferredWeekdayOff: 5, // Sexta
-    secondPreferredWeekdayOff: 6 // Sábado
+    preferredWeekdayOff: 5, // Folga Fixa: Sexta
+    secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
   }
 ];
 
 export function runAllTests(): boolean {
   console.log('--- Iniciando Testes de Critérios de Aceitação CLT 5x2 + Abertura Diária ---');
 
-  // Teste 1: Função pura generate5x2Schedule projetando 60 dias corridos (inclui Natal e Ano Novo)
+  // Teste 1: Função pura generate5x2Schedule projetando 60 dias corridos (1 folga fixa + 1 empresa)
   const projection60Days = generate5x2Schedule(
     {
       employeeId: 'emp-test-1',
       daysWorkedSinceLastOff: 0,
       consecutiveSundayWorked: 0,
-      firstPreferredWeekdayOff: 2, // Terça
-      secondPreferredWeekdayOff: 3 // Quarta
+      firstPreferredWeekdayOff: 2, // Folga Fixa: Terça
+      secondPreferredWeekdayOff: null // 2ª Folga: A escolher pela empresa
     },
     '2026-12-01',
     60
@@ -122,7 +122,18 @@ export function runAllTests(): boolean {
   if (natalWorkers !== 0) {
     throw new Error(`Esperado 0 colaboradores trabalhando no Natal (2026-12-25), encontrado: ${natalWorkers}`);
   }
-  console.log('✅ Teste Dezembro/2026 APROVADO: Loja aberta em todos os 30 dias e fechada no Natal (25/12).');
+  // Garantir que a Folga Fixa de cada colaborador foi respeitada em todas as semanas do mês
+  for (const emp of mockEmployees) {
+    const fixedDow = emp.preferredWeekdayOff ?? 0;
+    const empShifts = shiftsDec.filter((s) => s.employeeId === emp.id);
+    for (const sh of empShifts) {
+      const dow = new Date(`${sh.date}T12:00:00Z`).getUTCDay();
+      if (dow === fixedDow && sh.status === 'TRABALHO') {
+        throw new Error(`Folga fixa violada para ${emp.name} em ${sh.date}`);
+      }
+    }
+  }
+  console.log('✅ Teste Dezembro/2026 APROVADO: 1 folga fixa preservada + 2ª folga escolhida pela empresa, loja aberta todos os dias e fechada no Natal (25/12).');
 
   // Teste 3: Janeiro/2027 — Loja FECHA em 01/01 (Ano Novo) e abre TODOS os demais 30 dias
   const shiftsJan = generateCLTSchedule({
@@ -140,7 +151,7 @@ export function runAllTests(): boolean {
   }
   console.log('✅ Teste Janeiro/2027 APROVADO: Loja fechada no Ano Novo (01/01) e aberta em todos os demais dias.');
 
-  // Teste 4: Estresse com apenas 2 colaboradores que AMBOS escolheram folga Sáb+Dom — ainda assim abre TODOS os dias (exceto Natal)!
+  // Teste 4: Estresse com apenas 2 colaboradores que AMBOS têm folga fixa no Domingo + 2ª a escolher pela empresa
   const twoSatSunEmployees: EmployeeInfo[] = [
     {
       id: 'duo-1',
@@ -149,7 +160,7 @@ export function runAllTests(): boolean {
       departmentId: 'dept-1',
       regime: '5x2',
       preferredWeekdayOff: 0,
-      secondPreferredWeekdayOff: 6
+      secondPreferredWeekdayOff: null
     },
     {
       id: 'duo-2',
@@ -158,7 +169,7 @@ export function runAllTests(): boolean {
       departmentId: 'dept-1',
       regime: '5x2',
       preferredWeekdayOff: 0,
-      secondPreferredWeekdayOff: 6
+      secondPreferredWeekdayOff: null
     }
   ];
   const duoShiftsDec = generateCLTSchedule({

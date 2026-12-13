@@ -436,6 +436,19 @@ export default function ScheduleGrid({
                           Saí: <strong className="text-[#F5F7FA] font-medium">{empExit}</strong>
                         </span>
                       </div>
+
+                      {/* RESUMO DAS FOLGAS 5x2: 1 FIXA + 1 A ESCOLHER PELA EMPRESA */}
+                      <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[#9CA3AF]">
+                        <span className="px-1.5 py-0.5 rounded bg-[#FFC400]/10 text-[#FFC400] border border-[#FFC400]/25 font-medium">
+                          Fixa: {WEEKDAY_NAMES_PT[emp.preferredWeekdayOff ?? 0]}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#00C781]/10 text-[#00C781] border border-[#00C781]/25 font-medium">
+                          2ª:{' '}
+                          {emp.secondPreferredWeekdayOff !== null && emp.secondPreferredWeekdayOff !== undefined
+                            ? `${WEEKDAY_NAMES_PT[emp.secondPreferredWeekdayOff]} (Empresa)`
+                            : 'A escolher (Empresa)'}
+                        </span>
+                      </div>
                     </td>
 
                     {/* DIAS DO MÊS */}
@@ -478,7 +491,15 @@ export default function ScheduleGrid({
                               });
                               setCellNotes(shift?.notes || '');
                             }}
-                            title={`${emp.name} em ${day.dateStr}: ${badgeInfo.label}${status === 'TRABALHO' ? ` • Horário: ${shiftHoursText}` : ''}${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
+                            title={`${emp.name} em ${day.dateStr}: ${badgeInfo.label}${
+                              status === 'FOLGA' || status === 'FOLGA_DOMINGO'
+                                ? day.closedHoliday
+                                  ? ` (${day.closedHoliday.name})`
+                                  : day.dayOfWeek === (emp.preferredWeekdayOff ?? 0)
+                                  ? ' (Folga Fixa)'
+                                  : ' (2ª Folga — Empresa)'
+                                : ''
+                            }${status === 'TRABALHO' ? ` • Horário: ${shiftHoursText}` : ''}${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
                             className={`w-7 h-7 mx-auto flex items-center justify-center rounded-md text-xs font-mono font-semibold border transition-all duration-150 hover:scale-105 active:scale-95 shadow-sm relative shift-badge shift-badge-${status} ${badgeInfo.bgClass} ${badgeInfo.textClass}`}
                           >
                             {badgeInfo.code}

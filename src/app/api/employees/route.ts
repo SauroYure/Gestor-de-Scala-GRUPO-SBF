@@ -47,9 +47,15 @@ export async function POST(request: NextRequest) {
     }
 
     const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId ? String(storeId) : undefined);
-    const pref1 = preferredWeekdayOff !== undefined ? parseInt(preferredWeekdayOff, 10) : 0;
-    const rawPref2 = secondPreferredWeekdayOff !== undefined ? parseInt(secondPreferredWeekdayOff, 10) : undefined;
-    const pref2 = rawPref2 !== undefined && rawPref2 !== pref1 ? rawPref2 : (pref1 === 0 ? 6 : 0);
+    const pref1 = preferredWeekdayOff !== undefined && preferredWeekdayOff !== null ? parseInt(String(preferredWeekdayOff), 10) : 0;
+    const rawPref2 =
+      secondPreferredWeekdayOff !== undefined && secondPreferredWeekdayOff !== null && secondPreferredWeekdayOff !== ''
+        ? parseInt(String(secondPreferredWeekdayOff), 10)
+        : null;
+    const pref2 =
+      rawPref2 !== null && !Number.isNaN(rawPref2) && rawPref2 >= 0 && rawPref2 <= 6 && rawPref2 !== pref1
+        ? rawPref2
+        : null;
 
     const employee = await createEmployee({
       name: String(name).trim(),
@@ -158,8 +164,16 @@ export async function PUT(request: NextRequest) {
       entryTime: entryTime !== undefined ? String(entryTime).trim() : undefined,
       breakTime: breakTime !== undefined ? String(breakTime).trim() : undefined,
       exitTime: exitTime !== undefined ? String(exitTime).trim() : undefined,
-      preferredWeekdayOff: preferredWeekdayOff !== undefined ? parseInt(preferredWeekdayOff, 10) : undefined,
-      secondPreferredWeekdayOff: secondPreferredWeekdayOff !== undefined ? parseInt(secondPreferredWeekdayOff, 10) : undefined
+      preferredWeekdayOff:
+        preferredWeekdayOff !== undefined && preferredWeekdayOff !== null
+          ? parseInt(String(preferredWeekdayOff), 10)
+          : undefined,
+      secondPreferredWeekdayOff:
+        secondPreferredWeekdayOff === null || secondPreferredWeekdayOff === ''
+          ? null
+          : secondPreferredWeekdayOff !== undefined
+          ? parseInt(String(secondPreferredWeekdayOff), 10)
+          : undefined
     });
 
     if (!updated) {

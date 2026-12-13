@@ -109,7 +109,7 @@ export default function EmployeeManagerModal({
   const [breakTime, setBreakTime] = useState('12:00 - 13:00');
   const [exitTime, setExitTime] = useState('17:48');
   const [preferredWeekdayOff, setPreferredWeekdayOff] = useState(0);
-  const [secondPreferredWeekdayOff, setSecondPreferredWeekdayOff] = useState(6);
+  const [secondPreferredWeekdayOff, setSecondPreferredWeekdayOff] = useState<number | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -130,11 +130,10 @@ export default function EmployeeManagerModal({
       const off1 = employeeToEdit.preferredWeekdayOff ?? 0;
       const off2 =
         employeeToEdit.secondPreferredWeekdayOff !== undefined &&
+        employeeToEdit.secondPreferredWeekdayOff !== null &&
         employeeToEdit.secondPreferredWeekdayOff !== off1
           ? employeeToEdit.secondPreferredWeekdayOff
-          : off1 === 0
-          ? 6
-          : 0;
+          : null;
       setPreferredWeekdayOff(off1);
       setSecondPreferredWeekdayOff(off2);
       setActiveTab('form');
@@ -158,7 +157,7 @@ export default function EmployeeManagerModal({
     setBreakTime(deptObj?.defaultBreakTime || '12:00 - 13:00');
     setExitTime(deptObj?.defaultExitTime || '17:48');
     setPreferredWeekdayOff(0);
-    setSecondPreferredWeekdayOff(6);
+    setSecondPreferredWeekdayOff(null);
     setErrorMessage(null);
     setSuccessMessage(null);
   };
@@ -175,11 +174,11 @@ export default function EmployeeManagerModal({
     setExitTime(emp.exitTime || '17:48');
     const off1 = emp.preferredWeekdayOff ?? 0;
     const off2 =
-      emp.secondPreferredWeekdayOff !== undefined && emp.secondPreferredWeekdayOff !== off1
+      emp.secondPreferredWeekdayOff !== undefined &&
+      emp.secondPreferredWeekdayOff !== null &&
+      emp.secondPreferredWeekdayOff !== off1
         ? emp.secondPreferredWeekdayOff
-        : off1 === 0
-        ? 6
-        : 0;
+        : null;
     setPreferredWeekdayOff(off1);
     setSecondPreferredWeekdayOff(off2);
     setActiveTab('form');
@@ -491,7 +490,7 @@ export default function EmployeeManagerModal({
                   Regime Exclusivo: Escala 5x2 (CLT)
                 </div>
                 <p className="text-[11px] text-[#9CA3AF] leading-tight">
-                  5 dias trabalhados para 2 dias de descanso semanal garantidos. Máx. 5 dias consecutivos.
+                  5 dias trabalhados para 2 folgas semanais: 1 folga fixa + 1 folga a escolher pela empresa. Máx. 5 dias consecutivos.
                 </p>
               </div>
               <span className="px-2 py-1 rounded text-[10px] font-semibold uppercase bg-[#00C781]/20 text-[#00C781] border border-[#00C781]/40 flex-shrink-0">
@@ -638,14 +637,14 @@ export default function EmployeeManagerModal({
               </div>
             </div>
 
-            {/* 1ª FOLGA SEMANAL */}
+            {/* 1ª FOLGA SEMANAL — FOLGA FIXA */}
             <div className="space-y-1.5 pt-1">
               <label className="text-xs font-medium text-[#9CA3AF] flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-[#E31B23]" />
-                  1ª Folga Semanal (FSR 1)
+                  1ª Folga Semanal — Folga Fixa
                 </span>
-                <span className="text-[10.5px] text-[#9CA3AF]">Preferência da Escala 5x2</span>
+                <span className="text-[10.5px] text-[#FFC400] font-semibold">Dia Fixo do Colaborador</span>
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                 {WEEKDAY_OPTIONS.map((opt) => {
@@ -658,7 +657,7 @@ export default function EmployeeManagerModal({
                       onClick={() => {
                         setPreferredWeekdayOff(opt.value);
                         if (secondPreferredWeekdayOff === opt.value) {
-                          setSecondPreferredWeekdayOff(opt.value === 0 ? 6 : (opt.value + 1) % 7);
+                          setSecondPreferredWeekdayOff(null);
                         }
                       }}
                       className={`py-2 px-1.5 rounded-xl text-xs font-medium border transition duration-150 text-center ${
@@ -676,47 +675,72 @@ export default function EmployeeManagerModal({
               </div>
             </div>
 
-            {/* 2ª FOLGA SEMANAL (OBRIGATÓRIA NO REGIME 5x2) */}
-            <div className="space-y-1.5 pt-1 p-3 rounded-xl bg-[#00C781]/5 border border-[#00C781]/30">
+            {/* 2ª FOLGA SEMANAL — A ESCOLHER PELA EMPRESA (REGIME 5x2) */}
+            <div className="space-y-2.5 pt-1 p-3.5 rounded-xl bg-[#00C781]/5 border border-[#00C781]/30">
               <label className="text-xs font-medium text-[#00C781] flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-[#00C781]" />
-                  2ª Folga Semanal (FSR 2 — Regime 5x2)
+                  2ª Folga Semanal — A Escolher pela Empresa
                 </span>
-                <span className="text-[10px] text-[#00C781] font-semibold">2º Descanso</span>
+                <span className="text-[10px] text-[#00C781] font-semibold">Definição da Empresa</span>
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                {WEEKDAY_OPTIONS.map((opt) => {
-                  const isSelected = secondPreferredWeekdayOff === opt.value;
-                  const isSameAsFirst = preferredWeekdayOff === opt.value;
-                  const isSunday = opt.value === 0;
-                  return (
-                    <button
-                      type="button"
-                      key={opt.value}
-                      disabled={isSameAsFirst}
-                      onClick={() => setSecondPreferredWeekdayOff(opt.value)}
-                      className={`py-2 px-1.5 rounded-xl text-xs font-medium border transition duration-150 text-center ${
-                        isSameAsFirst
-                          ? 'opacity-30 cursor-not-allowed border-[#252B35] bg-[#0D1117] text-[#9CA3AF]'
-                          : isSelected
-                          ? 'border-[#00C781] bg-[#00C781]/15 text-[#00C781]'
-                          : 'border-[#252B35] bg-[#11161D] text-[#9CA3AF] hover:text-[#F5F7FA] hover:border-[#00C781]/40'
-                      }`}
-                    >
-                      {isSunday ? 'Domingo' : opt.label.split('-')[0]}
-                    </button>
-                  );
-                })}
+
+              {/* OPÇÃO PADRÃO: EMPRESA ESCOLHE AUTOMATICAMENTE CONFORME COBERTURA */}
+              <button
+                type="button"
+                onClick={() => setSecondPreferredWeekdayOff(null)}
+                className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold border transition duration-150 flex items-center justify-between ${
+                  secondPreferredWeekdayOff === null
+                    ? 'border-[#00C781] bg-[#00C781]/15 text-[#00C781]'
+                    : 'border-[#252B35] bg-[#11161D] text-[#9CA3AF] hover:text-[#F5F7FA] hover:border-[#00C781]/40'
+                }`}
+              >
+                <span>A escolher pela empresa (Automática por cobertura da loja)</span>
+                {secondPreferredWeekdayOff === null && (
+                  <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-[#00C781]/20 text-[#00C781] border border-[#00C781]/40">
+                    Padrão 5x2
+                  </span>
+                )}
+              </button>
+
+              <div className="space-y-1.5">
+                <span className="text-[10.5px] text-[#9CA3AF] block">
+                  Ou definir dia específico escolhido pela empresa (opcional):
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  {WEEKDAY_OPTIONS.map((opt) => {
+                    const isSelected = secondPreferredWeekdayOff === opt.value;
+                    const isSameAsFirst = preferredWeekdayOff === opt.value;
+                    const isSunday = opt.value === 0;
+                    return (
+                      <button
+                        type="button"
+                        key={opt.value}
+                        disabled={isSameAsFirst}
+                        onClick={() => setSecondPreferredWeekdayOff(opt.value)}
+                        className={`py-2 px-1.5 rounded-xl text-xs font-medium border transition duration-150 text-center ${
+                          isSameAsFirst
+                            ? 'opacity-30 cursor-not-allowed border-[#252B35] bg-[#0D1117] text-[#9CA3AF]'
+                            : isSelected
+                            ? 'border-[#00C781] bg-[#00C781]/15 text-[#00C781]'
+                            : 'border-[#252B35] bg-[#11161D] text-[#9CA3AF] hover:text-[#F5F7FA] hover:border-[#00C781]/40'
+                        }`}
+                      >
+                        {isSunday ? 'Domingo' : opt.label.split('-')[0]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+
               <p className="text-[10.5px] text-[#00C781]/80 mt-1">
-                No regime 5x2, o colaborador terá 2 folgas semanais garantidas e nunca trabalhará mais de 5 dias seguidos.
+                Na escala 5x2, o colaborador mantém sua 1ª folga fixa e a 2ª folga é definida pela empresa conforme a demanda diária da loja (e também pode ser ajustada semana a semana direto na grade).
               </p>
             </div>
 
             <div className="text-[11px] text-[#9CA3AF] block">
               <span>
-                A escala 5x2 concederá as duas folgas semanais nos dias configurados, garantindo no máximo 5 dias consecutivos de trabalho e revezamento legal de domingos quando aplicável.
+                O sistema garante 1 folga fixa + 1 folga escolhida pela empresa por semana, máximo de 5 dias contínuos, rotação legal de domingos e loja aberta todos os dias (exceto Natal e Ano Novo).
               </span>
             </div>
 
@@ -797,13 +821,24 @@ export default function EmployeeManagerModal({
                           </>
                         )}
                       </div>
-                      <div className="text-[10.5px] text-[#9CA3AF] flex items-center gap-1.5 mt-1 font-mono">
+                      <div className="text-[10.5px] text-[#9CA3AF] flex items-center gap-1.5 mt-1 font-mono flex-wrap">
                         <Clock className="w-3 h-3 text-[#FFC400]" />
                         <span className="text-[#00C781] font-medium">{emp.entryTime || '08:00'}</span>
                         <span className="text-[#252B35]">•</span>
                         <span className="text-[#1683FF] font-medium">{emp.exitTime || '17:48'}</span>
                         <span className="text-[#252B35]">•</span>
                         <span className="text-[#9CA3AF]">Int: {emp.breakTime || '12:00 - 13:00'}</span>
+                        <span className="text-[#252B35]">•</span>
+                        <span className="text-[#FFC400]">
+                          Fixa: {(WEEKDAY_OPTIONS.find((w) => w.value === (emp.preferredWeekdayOff ?? 0))?.label || 'Domingo').split('-')[0]}
+                        </span>
+                        <span className="text-[#252B35]">•</span>
+                        <span className="text-[#00C781]">
+                          2ª:{' '}
+                          {emp.secondPreferredWeekdayOff !== null && emp.secondPreferredWeekdayOff !== undefined
+                            ? `${(WEEKDAY_OPTIONS.find((w) => w.value === emp.secondPreferredWeekdayOff)?.label || '').split('-')[0]} (Empresa)`
+                            : 'Empresa'}
+                        </span>
                       </div>
                     </div>
                   </div>

@@ -44,8 +44,8 @@ export interface EmployeeInfo {
   consecutiveSundays?: number;
   consecutiveSundaysWorked?: number;
   currentWorkStreak?: number;
-  preferredWeekdayOff?: number; // 1ª folga semanal (0 = Dom, 1 = Seg, ..., 6 = Sáb)
-  secondPreferredWeekdayOff?: number; // 2ª folga semanal (0 a 6)
+  preferredWeekdayOff?: number; // 1ª folga semanal — FOLGA FIXA (0 = Dom, 1 = Seg, ..., 6 = Sáb)
+  secondPreferredWeekdayOff?: number | null; // 2ª folga semanal — A ESCOLHER PELA EMPRESA (null = dinâmica/automática, ou 0..6 se fixada pela empresa)
 }
 
 export interface ShiftEntry {
