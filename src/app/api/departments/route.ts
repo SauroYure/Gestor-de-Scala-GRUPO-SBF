@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDepartments, createDepartment, updateDepartment } from '@/lib/dbService';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
+import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  await ensureCloudHydrated();
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -23,6 +25,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  await ensureCloudHydrated({ force: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -54,6 +57,8 @@ export async function POST(request: NextRequest) {
       defaultExitTime: defaultExitTime ? String(defaultExitTime).trim() : null
     });
 
+    await syncCloudAfterWrite({ syncCore: true });
+
     return NextResponse.json({ success: true, department });
   } catch (error) {
     console.error('Erro na rota POST /api/departments:', error);
@@ -65,6 +70,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  await ensureCloudHydrated({ force: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -121,6 +127,8 @@ export async function PUT(request: NextRequest) {
     if (!updated) {
       return NextResponse.json({ error: 'Time / setor não encontrado.' }, { status: 404 });
     }
+
+    await syncCloudAfterWrite({ syncCore: true });
 
     return NextResponse.json({ success: true, department: updated });
   } catch (error) {

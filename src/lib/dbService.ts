@@ -149,22 +149,51 @@ export async function createStore(data: {
   stores.push(newStore);
   savePersistedStores(stores);
 
-  // Criar setores padrão para a nova loja e gravar em disco
+  // Criar setores padrão completos para a nova loja e gravar em disco
   const depts = getPersistedDepartments();
   const baseTs = Date.now();
   depts.push(
-    { id: `dept-${baseTs}-1`, name: 'Vendas & Atendimento', storeId: newStore.id },
+    {
+      id: `dept-${baseTs}-1`,
+      name: 'Autosserviço',
+      storeId: newStore.id,
+      defaultEntryTime: '09:50',
+      defaultBreakTime: '14:00 - 15:00',
+      defaultExitTime: '19:05'
+    },
     {
       id: `dept-${baseTs}-calcados`,
       name: 'Calçados',
       storeId: newStore.id,
       leaderName: 'Líder de Calçados',
-      defaultEntryTime: '10:00',
+      defaultEntryTime: '09:50',
       defaultBreakTime: '14:00 - 15:00',
-      defaultExitTime: '19:48'
+      defaultExitTime: '19:05'
     },
-    { id: `dept-${baseTs}-2`, name: 'Caixa & Frente de Loja', storeId: newStore.id },
-    { id: `dept-${baseTs}-3`, name: 'Estoque & Operações', storeId: newStore.id }
+    {
+      id: `dept-${baseTs}-estoque`,
+      name: 'Estoque',
+      storeId: newStore.id,
+      defaultEntryTime: '08:50',
+      defaultBreakTime: '13:00 - 14:00',
+      defaultExitTime: '18:05'
+    },
+    {
+      id: `dept-${baseTs}-vm`,
+      name: 'VM',
+      storeId: newStore.id,
+      defaultEntryTime: '08:50',
+      defaultBreakTime: '13:00 - 14:00',
+      defaultExitTime: '18:05'
+    },
+    {
+      id: `dept-${baseTs}-2`,
+      name: 'Caixa & Frente de Loja',
+      storeId: newStore.id,
+      defaultEntryTime: '13:27',
+      defaultBreakTime: '17:00 - 18:00',
+      defaultExitTime: '22:30'
+    }
   );
   savePersistedDepartments(depts);
 

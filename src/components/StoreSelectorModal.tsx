@@ -76,8 +76,11 @@ export default function StoreSelectorModal({
       if (res.ok) {
         const accountEmail = data.storeAccount?.email || `${data.store.code.toLowerCase()}@gruposbf.com.br`;
         const usedPass = accessPassword.trim() || 'sbf@2026';
+        const cloudInfo = data.cloudSaved
+          ? ' Salva permanentemente na nuvem!'
+          : ' (Ative o Cloud Firestore no Firebase para persistir entre reinícios da Vercel.)';
         setSuccessMsg(
-          `Filial "${data.store.name}" cadastrada! Acesso criado: ${accountEmail} (senha: ${usedPass}).`
+          `Filial "${data.store.name}" cadastrada com 5 times padrão! Acesso: ${accountEmail} (senha: ${usedPass}).${cloudInfo}`
         );
         setCode('');
         setName('');
@@ -89,7 +92,7 @@ export default function StoreSelectorModal({
         setTimeout(() => {
           setActiveTab('list');
           setSuccessMsg(null);
-        }, 1200);
+        }, 2500);
       } else {
         setErrorMsg(data.error || 'Erro ao cadastrar filial.');
       }

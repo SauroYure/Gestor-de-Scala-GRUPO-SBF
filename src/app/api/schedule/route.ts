@@ -3,6 +3,7 @@ import { getShiftsForMonth, getEmployees, saveOrUpdateShift } from '@/lib/dbServ
 import { validateCLTCompliance } from '@/lib/cltValidator';
 import { ShiftStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
+import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,8 @@ export async function GET(request: NextRequest) {
     const now = new Date();
     const year = parseInt(searchParams.get('year') || String(now.getFullYear()), 10);
     const month = parseInt(searchParams.get('month') || String(now.getMonth() + 1), 10);
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    await ensureCloudHydrated({ targetMonth: monthKey });
     const storeId = resolveAuthorizedStoreId(auth.user, searchParams.get('storeId'));
     const departmentId = searchParams.get('departmentId') || undefined;
 
@@ -70,6 +73,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const monthKey = String(date).slice(0, 7);
+    await ensureCloudHydrated({ targetMonth: monthKey, force: true });
+
     const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId);
 
     if (auth.user.role !== 'SUPER_ADMIN') {
@@ -89,6 +95,8 @@ export async function POST(request: NextRequest) {
       status as ShiftStatus,
       notes
     );
+
+    await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
 
     let complianceReport = null;
     if (year && month) {

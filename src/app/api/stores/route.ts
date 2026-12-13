@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStores, createStore } from '@/lib/dbService';
 import { ensureStoreUserAccount, requireSession, requireSuperAdmin } from '@/lib/auth';
+import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  await ensureCloudHydrated();
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -15,7 +17,9 @@ export async function GET(request: NextRequest) {
         ? allStores
         : allStores.filter((s) => s.id === auth.user.storeId);
 
-    return NextResponse.json({ stores });
+    const res = NextResponse.json({ stores });
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res;
   } catch (error) {
     console.error('Erro na rota GET /api/stores:', error);
     return NextResponse.json(
@@ -26,6 +30,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  await ensureCloudHydrated({ force: true });
   const auth = requireSuperAdmin(request);
   if (auth.response) return auth.response;
 
@@ -40,8 +45,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const cleanCode = String(code).trim().toUpperCase();
+    const existingStores = await getStores();
+    if (existingStores.some((s) => s.code.toUpperCase() === cleanCode)) {
+      return NextResponse.json(
+        { error: `A filial "${cleanCode}" já está cadastrada no sistema.` },
+        { status: 409 }
+      );
+    }
+
     const store = await createStore({
-      code: String(code).trim().toUpperCase(),
+      code: cleanCode,
       name: String(name).trim(),
       brand: brand || 'Centauro',
       city: city ? String(city).trim() : 'São Paulo - SP'
@@ -54,7 +68,10 @@ export async function POST(request: NextRequest) {
       accessPassword ? String(accessPassword) : undefined
     );
 
-    return NextResponse.json({ success: true, store, storeAccount });
+    // Persiste permanentemente na nuvem (nova loja + 5 setores padrão + acesso da filial)
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: true });
+
+    return NextResponse.json({ success: true, store, storeAccount, cloudSaved });
   } catch (error) {
     console.error('Erro na rota POST /api/stores:', error);
     return NextResponse.json(

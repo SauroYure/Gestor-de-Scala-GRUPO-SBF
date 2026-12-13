@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { attachSessionCookie, authenticateUser, createSessionToken } from '@/lib/auth';
+import { ensureCloudHydrated } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
+    await ensureCloudHydrated();
     const body = await request.json();
     const identifier = String(body.email || body.identifier || '').trim();
     const password = String(body.password || '');

@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser } from './types';
 import bundledDatabaseJson from '../../data/app_database.json';
+import { hydrateDatabaseFromCloud, persistDatabaseToCloud, getCloudSyncStatus } from './cloudStorage';
 
 export interface DatabaseSchema {
   stores: StoreInfo[];
@@ -201,6 +202,49 @@ export function readDatabase(): DatabaseSchema {
 export function writeDatabase(data: DatabaseSchema): void {
   flushToDisk(data);
 }
+
+/**
+ * Sincroniza leitura da nuvem (Cloud Firestore) antes de consultas/gravações na Vercel,
+ * garantindo que novas lojas, acessos, setores, colaboradores e escalas fiquem disponíveis
+ * em todas as instâncias Serverless.
+ */
+export async function ensureCloudHydrated(options?: {
+  targetMonth?: string;
+  force?: boolean;
+}): Promise<boolean> {
+  const current = ensureDataFile();
+  return hydrateDatabaseFromCloud(
+    current,
+    (merged) => {
+      memoryCache = merged;
+      if (isServerlessEnv()) {
+        try {
+          if (!fs.existsSync(TMP_DATA_DIR)) {
+            fs.mkdirSync(TMP_DATA_DIR, { recursive: true });
+          }
+          fs.writeFileSync(TMP_DB_FILE_PATH, JSON.stringify(merged, null, 2), 'utf-8');
+        } catch {
+          // mantém em memória
+        }
+      }
+    },
+    options
+  );
+}
+
+/**
+ * Persiste permanentemente as alterações na nuvem (Cloud Firestore) imediatamente após gravações.
+ */
+export async function syncCloudAfterWrite(options?: {
+  syncCore?: boolean;
+  shiftMonths?: string[];
+  syncAllMonths?: boolean;
+}): Promise<boolean> {
+  const current = ensureDataFile();
+  return persistDatabaseToCloud(current, options);
+}
+
+export { getCloudSyncStatus };
 
 // LOJAS
 export function getPersistedStores(): StoreInfo[] {

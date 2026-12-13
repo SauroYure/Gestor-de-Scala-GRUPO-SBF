@@ -3,6 +3,7 @@ import { getEmployees, getShiftsForMonth, saveBatchShifts } from '@/lib/dbServic
 import { copyWeekSchedule } from '@/lib/scheduleEngine';
 import { validateCLTCompliance } from '@/lib/cltValidator';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
+import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,8 @@ export async function POST(request: NextRequest) {
     const now = new Date();
     const year = parseInt(body.year || String(now.getFullYear()), 10);
     const month = parseInt(body.month || String(now.getMonth() + 1), 10);
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    await ensureCloudHydrated({ targetMonth: monthKey, force: true });
     const storeId = resolveAuthorizedStoreId(auth.user, body.storeId);
     const departmentId = body.departmentId || undefined;
     const sourceWeekIndex = parseInt(String(body.sourceWeekIndex ?? 0), 10);
@@ -44,6 +47,7 @@ export async function POST(request: NextRequest) {
     });
 
     await saveBatchShifts(updatedShifts);
+    await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
 
     const complianceReport = validateCLTCompliance(employees, updatedShifts, {
       checkStoreCoverage: !departmentId

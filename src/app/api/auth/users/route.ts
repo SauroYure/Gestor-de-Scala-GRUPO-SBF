@@ -6,7 +6,7 @@ import {
   sanitizeUser,
   SUPER_ADMIN_EMAIL
 } from '@/lib/auth';
-import { savePersistedUsers } from '@/lib/fileStorage';
+import { savePersistedUsers, ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +14,7 @@ export const dynamic = 'force-dynamic';
  * Lista todos os acessos (exclusivo do Programador: Sauro@gruposbf.com.br)
  */
 export async function GET(request: NextRequest) {
+  await ensureCloudHydrated();
   const auth = requireSuperAdmin(request);
   if (auth.response) return auth.response;
 
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
  * Nunca permite promover outro e-mail para SUPER_ADMIN.
  */
 export async function PUT(request: NextRequest) {
+  await ensureCloudHydrated({ force: true });
   const auth = requireSuperAdmin(request);
   if (auth.response) return auth.response;
 
@@ -91,6 +93,7 @@ export async function PUT(request: NextRequest) {
 
     users[idx] = target;
     savePersistedUsers(users);
+    await syncCloudAfterWrite({ syncCore: true });
 
     return NextResponse.json({
       success: true,
