@@ -72,7 +72,10 @@ export default function HomePage() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/auth/me');
+        const res = await fetch('/api/auth/me', {
+          credentials: 'include',
+          cache: 'no-store'
+        });
         if (res.ok && active) {
           const data = await res.json();
           if (data.authenticated && data.user) {
@@ -154,9 +157,13 @@ export default function HomePage() {
   const loadStores = useCallback(async () => {
     if (!currentUser) return;
     try {
-      const res = await fetch('/api/stores');
+      const res = await fetch('/api/stores', {
+        credentials: 'include',
+        cache: 'no-store'
+      });
       if (res.status === 401) {
         setCurrentUser(null);
+        setIsLoading(false);
         return;
       }
       if (res.ok) {
@@ -167,10 +174,17 @@ export default function HomePage() {
           setSelectedStoreId(currentUser.storeId);
         } else if (storeList.length > 0 && !selectedStoreId) {
           setSelectedStoreId(storeList[0].id);
+        } else if (storeList.length === 0) {
+          setIsLoading(false);
         }
+      } else {
+        setFeedbackMessage({ type: 'error', text: 'Erro ao carregar as lojas. Tente atualizar a página.' });
+        setIsLoading(false);
       }
     } catch (err) {
       console.error('Erro ao carregar lojas:', err);
+      setFeedbackMessage({ type: 'error', text: 'Falha de conexão ao carregar as lojas.' });
+      setIsLoading(false);
     }
   }, [currentUser, selectedStoreId]);
 

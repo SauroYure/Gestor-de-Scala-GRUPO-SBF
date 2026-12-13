@@ -215,8 +215,11 @@ export function authenticateUser(identifier: string, password: string): AuthUser
 interface SessionPayload {
   uid: string;
   email: string;
+  name?: string;
   role: 'SUPER_ADMIN' | 'STORE_USER';
   storeId: string | null;
+  storeCode?: string | null;
+  storeName?: string | null;
   exp: number;
 }
 
@@ -225,8 +228,11 @@ export function createSessionToken(user: AuthUser): string {
   const payload: SessionPayload = {
     uid: user.id,
     email: user.email,
+    name: user.name,
     role: user.role,
     storeId: user.storeId,
+    storeCode: user.storeCode ?? null,
+    storeName: user.storeName ?? null,
     exp: Date.now() + SESSION_MAX_AGE_SECONDS * 1000
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -263,16 +269,35 @@ export function verifySessionToken(token: string | undefined): AuthUser | null {
       return null;
     }
 
-    const users = ensureDefaultUsers();
-    const freshUser = users.find((u) => u.id === payload.uid && u.active);
-    if (!freshUser) return null;
-
     // Blindagem: somente Sauro@gruposbf.com.br pode operar como SUPER_ADMIN
-    if (freshUser.role === 'SUPER_ADMIN' && freshUser.email.toLowerCase() !== SUPER_ADMIN_EMAIL) {
+    if (payload.role === 'SUPER_ADMIN' && payload.email.toLowerCase() !== SUPER_ADMIN_EMAIL) {
       return null;
     }
 
-    return sanitizeUser(freshUser);
+    const users = ensureDefaultUsers();
+    const freshUser = users.find(
+      (u) => u.id === payload.uid || u.email.toLowerCase() === payload.email.toLowerCase()
+    );
+
+    if (freshUser) {
+      if (!freshUser.active) return null;
+      if (freshUser.role === 'SUPER_ADMIN' && freshUser.email.toLowerCase() !== SUPER_ADMIN_EMAIL) {
+        return null;
+      }
+      return sanitizeUser(freshUser);
+    }
+
+    // Fallback stateless seguro para contas recém-criadas em ambientes serverless (Vercel)
+    return {
+      id: payload.uid,
+      email: payload.email,
+      name: payload.name || payload.email,
+      role: payload.email.toLowerCase() === SUPER_ADMIN_EMAIL ? 'SUPER_ADMIN' : 'STORE_USER',
+      storeId: payload.storeId ?? null,
+      storeCode: payload.storeCode ?? null,
+      storeName: payload.storeName ?? null,
+      active: true
+    };
   } catch {
     return null;
   }

@@ -5,8 +5,10 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   const user = getSessionFromRequest(request);
-  if (!user) {
-    return NextResponse.json({ authenticated: false, user: null });
-  }
-  return NextResponse.json({ authenticated: true, user });
+  const res = !user
+    ? NextResponse.json({ authenticated: false, user: null })
+    : NextResponse.json({ authenticated: true, user });
+
+  res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  return res;
 }

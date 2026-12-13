@@ -1,6 +1,6 @@
-import { prisma } from './prisma';
+import { getPrismaClient } from './prisma';
 import { DepartmentInfo, EmployeeInfo, ShiftEntry, ShiftStatus, StoreInfo, ScheduleRegime } from './types';
-import { ShiftStatus as PrismaShiftStatus } from '@prisma/client';
+import type { ShiftStatus as PrismaShiftStatus } from '@prisma/client';
 import {
   getPersistedStores,
   savePersistedStores,
@@ -20,7 +20,8 @@ const DB_CHECK_INTERVAL_MS = 60000; // revalida a cada 60s
  * Verifica se a conexão com o banco Prisma está disponível com cache e timeout rápido
  */
 async function isDbAvailable(): Promise<boolean> {
-  if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.trim()) {
+  const prisma = getPrismaClient();
+  if (!prisma) {
     dbAvailableCache = false;
     lastDbCheck = Date.now();
     return false;
@@ -55,7 +56,8 @@ function resolveSecondOffDay(pref1: number, second?: number | null): number {
 // --- GERENCIAMENTO DE LOJAS / FILIAIS (PERSISTÊNCIA PERMANENTE EM ARQUIVO / BANCO) ---
 
 export async function getStores(): Promise<StoreInfo[]> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const stores = await (prisma as any).store.findMany({
         orderBy: { name: 'asc' },
@@ -110,7 +112,8 @@ export async function createStore(data: {
     city
   };
 
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const created = await (prisma as any).store.create({
         data: {
@@ -164,7 +167,8 @@ export async function createStore(data: {
 // --- GERENCIAMENTO DE DEPARTAMENTOS / SETORES ---
 
 export async function getDepartments(storeId?: string): Promise<DepartmentInfo[]> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const depts = await prisma.department.findMany({
         where: storeId ? ({ storeId } as any) : undefined,
@@ -224,7 +228,8 @@ export async function createDepartment(data: {
     defaultExitTime: data.defaultExitTime?.trim() || null
   };
 
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const created = await prisma.department.create({
         data: {
@@ -346,7 +351,8 @@ export async function updateDepartment(
 // --- GERENCIAMENTO DE COLABORADORES ---
 
 export async function getEmployees(storeId?: string, departmentId?: string): Promise<EmployeeInfo[]> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const emps = await prisma.employee.findMany({
         where: {
@@ -433,7 +439,8 @@ export async function createEmployee(data: {
   const pref1 = data.preferredWeekdayOff !== undefined ? data.preferredWeekdayOff : 0;
   const pref2 = resolveSecondOffDay(pref1, data.secondPreferredWeekdayOff);
 
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const created = await (prisma.employee as any).create({
         data: {
@@ -500,7 +507,8 @@ export async function createEmployee(data: {
 }
 
 export async function deleteEmployee(id: string): Promise<boolean> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       await prisma.employee.delete({
         where: { id }
@@ -538,7 +546,8 @@ export async function updateEmployee(
     secondPreferredWeekdayOff: number;
   }>
 ): Promise<EmployeeInfo | null> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const updateData: any = {
         name: data.name,
@@ -648,7 +657,8 @@ export async function getShiftsForMonth(
   const startStr = `${year}-${String(month).padStart(2, '0')}-01`;
   const endStr = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const shifts = await prisma.shiftSchedule.findMany({
         where: {
@@ -707,7 +717,8 @@ export async function saveOrUpdateShift(
 ): Promise<ShiftEntry> {
   const dateObj = new Date(`${date}T00:00:00.000Z`);
 
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const updated = await prisma.shiftSchedule.upsert({
         where: {
@@ -762,7 +773,8 @@ export async function saveOrUpdateShift(
 }
 
 export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       for (const shift of shifts) {
         const dateObj = new Date(`${shift.date}T00:00:00.000Z`);
@@ -810,7 +822,8 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
 }
 
 export async function seedDefaultDataIfEmpty(): Promise<void> {
-  if (await isDbAvailable()) {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
     try {
       const count = await prisma.department.count();
       if (count === 0) {

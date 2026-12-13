@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser } from './types';
+import bundledDatabaseJson from '../../data/app_database.json';
 
 export interface DatabaseSchema {
   stores: StoreInfo[];
@@ -18,6 +19,22 @@ const TMP_DATA_DIR = path.join(os.tmpdir(), 'escala-sbf-data');
 const TMP_DB_FILE_PATH = path.join(TMP_DATA_DIR, 'app_database.json');
 const AUTH_SECRET_FILE_PATH = path.join(DATA_DIR, '.auth_secret');
 const TMP_AUTH_SECRET_FILE_PATH = path.join(TMP_DATA_DIR, '.auth_secret');
+
+function cloneBundledDatabase(): DatabaseSchema {
+  const raw = JSON.parse(JSON.stringify(bundledDatabaseJson)) as Partial<DatabaseSchema>;
+  return {
+    stores: Array.isArray(raw.stores) && raw.stores.length > 0 ? raw.stores : INITIAL_STORES,
+    departments:
+      Array.isArray(raw.departments) && raw.departments.length > 0
+        ? raw.departments
+        : INITIAL_DEPARTMENTS,
+    employees:
+      Array.isArray(raw.employees) && raw.employees.length > 0 ? raw.employees : INITIAL_EMPLOYEES,
+    shifts: Array.isArray(raw.shifts) ? raw.shifts : [],
+    users: Array.isArray(raw.users) ? raw.users : [],
+    lastUpdated: raw.lastUpdated || new Date().toISOString()
+  };
+}
 
 // Dados Padrão Iniciais do Grupo SBF (Lojas, Setores e Colaboradores)
 const INITIAL_STORES: StoreInfo[] = [
@@ -95,28 +112,35 @@ const INITIAL_EMPLOYEES: EmployeeInfo[] = [
 let memoryCache: DatabaseSchema | null = null;
 let cachedRuntimeSecret: string | null = null;
 
-function resolveReadableDbPath(): string {
-  // Em ambientes serverless/container (ex.: Firebase App Hosting), se já houver gravação em /tmp, prioriza ela
-  if (fs.existsSync(TMP_DB_FILE_PATH) && process.env.NODE_ENV === 'production') {
+function isServerlessEnv(): boolean {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.K_SERVICE);
+}
+
+function resolveReadableDbPath(): string | null {
+  // Em ambientes serverless (Vercel / Cloud Run), prioriza gravação recente em /tmp se existir
+  if (isServerlessEnv() || process.env.NODE_ENV === 'production') {
+    if (fs.existsSync(TMP_DB_FILE_PATH)) {
+      return TMP_DB_FILE_PATH;
+    }
+  }
+  if (fs.existsSync(DB_FILE_PATH)) {
+    return DB_FILE_PATH;
+  }
+  if (fs.existsSync(TMP_DB_FILE_PATH)) {
     return TMP_DB_FILE_PATH;
   }
-  return DB_FILE_PATH;
+  return null;
 }
 
 function ensureDataFile(): DatabaseSchema {
   try {
     const readPath = resolveReadableDbPath();
 
-    if (!fs.existsSync(readPath)) {
-      const initialDb: DatabaseSchema = {
-        stores: INITIAL_STORES,
-        departments: INITIAL_DEPARTMENTS,
-        employees: INITIAL_EMPLOYEES,
-        shifts: [],
-        lastUpdated: new Date().toISOString()
-      };
-      flushToDisk(initialDb);
-      return initialDb;
+    if (!readPath) {
+      // Sem arquivo em disco (ex.: Vercel Serverless sem FS estático): usa JSON empacotado no bundle!
+      const bundled = memoryCache ? memoryCache : cloneBundledDatabase();
+      memoryCache = bundled;
+      return bundled;
     }
 
     const fileContent = fs.readFileSync(readPath, 'utf-8');
@@ -133,13 +157,7 @@ function ensureDataFile(): DatabaseSchema {
   } catch (err) {
     console.error('Erro ao ler banco de dados em arquivo (data/app_database.json):', err);
     if (!memoryCache) {
-      memoryCache = {
-        stores: INITIAL_STORES,
-        departments: INITIAL_DEPARTMENTS,
-        employees: INITIAL_EMPLOYEES,
-        shifts: [],
-        lastUpdated: new Date().toISOString()
-      };
+      memoryCache = cloneBundledDatabase();
     }
     return memoryCache;
   }
@@ -150,14 +168,17 @@ function flushToDisk(data: DatabaseSchema): void {
   memoryCache = data;
   const serialized = JSON.stringify(data, null, 2);
 
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+  // Em ambientes serverless (Vercel), grava direto em /tmp (process.cwd() é somente leitura)
+  if (!isServerlessEnv()) {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      fs.writeFileSync(DB_FILE_PATH, serialized, 'utf-8');
+      return;
+    } catch {
+      // Fallback para /tmp
     }
-    fs.writeFileSync(DB_FILE_PATH, serialized, 'utf-8');
-    return;
-  } catch {
-    // Fallback automático para /tmp em containers somente-leitura (Firebase App Hosting / Cloud Run)
   }
 
   try {
@@ -248,14 +269,13 @@ export function getOrCreateAuthSecret(): string {
     return cachedRuntimeSecret;
   }
   // Em ambientes serverless (Vercel / Cloud Run), múltiplas instâncias precisam da mesma chave
-  // para validar cookies de sessão caso AUTH_SECRET ainda não tenha sido configurado no painel.
-  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+  // determinística para validar cookies de sessão caso AUTH_SECRET não tenha sido configurado.
+  if (isServerlessEnv() || process.env.NODE_ENV === 'production') {
     const crypto = require('crypto');
-    const seed =
-      process.env.VERCEL_PROJECT_ID ||
-      process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
-      'grupo-sbf-escala-5x2-serverless-session-key';
-    cachedRuntimeSecret = crypto.createHash('sha256').update(`sbf-auth:${seed}`).digest('hex');
+    cachedRuntimeSecret = crypto
+      .createHash('sha256')
+      .update('sbf-auth:grupo-sbf-escala-5x2-serverless-session-key-v1')
+      .digest('hex');
     return cachedRuntimeSecret as string;
   }
   for (const candidate of [AUTH_SECRET_FILE_PATH, TMP_AUTH_SECRET_FILE_PATH]) {
