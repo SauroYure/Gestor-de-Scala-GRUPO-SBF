@@ -24,7 +24,7 @@ interface StoreSelectorModalProps {
   onStoreCreated: () => Promise<void>;
 }
 
-const BRANDS = ['Centauro', 'Nike', 'Fisia', 'Grupo SBF'] as const;
+const BRANDS = ['Centauro', 'Nike', 'Adidas', 'Fisia', 'Grupo SBF'] as const;
 
 export default function StoreSelectorModal({
   isOpen,
@@ -37,7 +37,7 @@ export default function StoreSelectorModal({
   const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
-  const [brand, setBrand] = useState<'Centauro' | 'Nike' | 'Fisia' | 'Grupo SBF'>('Centauro');
+  const [brand, setBrand] = useState<'Centauro' | 'Nike' | 'Adidas' | 'Fisia' | 'Grupo SBF'>('Centauro');
   const [city, setCity] = useState('');
   const [accessEmail, setAccessEmail] = useState('');
   const [accessPassword, setAccessPassword] = useState('');
@@ -179,6 +179,7 @@ export default function StoreSelectorModal({
             {stores.map((s) => {
               const isSelected = selectedStoreId === s.id;
               const isNike = s.brand === 'Nike';
+              const isAdidas = s.brand === 'Adidas';
               const isCentauro = s.brand === 'Centauro';
 
               return (
@@ -203,6 +204,8 @@ export default function StoreSelectorModal({
                         className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded border ${
                           isNike
                             ? 'bg-[#FF5500]/15 text-[#FF7700] border-[#FF5500]/30'
+                            : isAdidas
+                            ? 'bg-[#1683FF]/15 text-[#60A5FA] border-[#1683FF]/35'
                             : isCentauro
                             ? 'bg-[#E31B23]/15 text-[#E31B23] border-[#E31B23]/30'
                             : 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/30'

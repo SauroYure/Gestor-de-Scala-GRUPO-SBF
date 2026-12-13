@@ -22,7 +22,7 @@ export interface StoreInfo {
   id: string;
   code: string; // Ex: CENT-101
   name: string;
-  brand: 'Centauro' | 'Nike' | 'Fisia' | 'Grupo SBF';
+  brand: 'Centauro' | 'Nike' | 'Adidas' | 'Fisia' | 'Grupo SBF';
   city: string;
   departmentsCount?: number;
   employeesCount?: number;

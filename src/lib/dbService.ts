@@ -106,7 +106,7 @@ export async function getStoreById(id: string): Promise<StoreInfo | null> {
 export async function createStore(data: {
   code: string;
   name: string;
-  brand?: 'Centauro' | 'Nike' | 'Fisia' | 'Grupo SBF';
+  brand?: 'Centauro' | 'Nike' | 'Adidas' | 'Fisia' | 'Grupo SBF';
   city?: string;
 }): Promise<StoreInfo> {
   const brand = data.brand || 'Centauro';
