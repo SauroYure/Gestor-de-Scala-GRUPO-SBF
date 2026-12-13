@@ -157,6 +157,253 @@ function isSingleEmployeeScheduleValid(
 }
 
 /**
+ * Normaliza a escala mensal de um único colaborador para garantir EXATAMENTE 2 folgas
+ * em toda semana completa de 7 dias (já contando Domingo FD e feriados fechados Natal/Ano Novo),
+ * sem nunca ultrapassar 5 dias seguidos de trabalho nem 2 domingos seguidos.
+ */
+function enforceExactTwoOffDaysPerWeek(
+  employee: EmployeeInfo,
+  shifts: ShiftEntry[],
+  weeks: { dates: string[]; inMonthDates: string[] }[],
+  initialWorkStreak = 0,
+  initialConsecutiveSundays = 0
+): ShiftEntry[] {
+  const list = shifts.map((s) => ({ ...s })).sort((a, b) => a.date.localeCompare(b.date));
+  const byDate = new Map<string, number>();
+  list.forEach((s, i) => byDate.set(s.date, i));
+
+  const fixedDow = employee.preferredWeekdayOff ?? 0;
+
+  const isPrefixValid = (upToDate?: string): boolean => {
+    let streak = initialWorkStreak;
+    let sunCount = initialConsecutiveSundays;
+    for (const s of list) {
+      if (upToDate && s.date > upToDate) break;
+      const isSun = isSunday(parseISO(s.date));
+      if (s.status === 'TRABALHO') {
+        streak++;
+        if (streak > 5) return false;
+        if (isSun) {
+          sunCount++;
+          if (sunCount >= 3) return false;
+        }
+      } else {
+        streak = 0;
+        if (isSun) sunCount = 0;
+      }
+    }
+    return true;
+  };
+
+  for (let wIdx = 0; wIdx < weeks.length; wIdx++) {
+    const w = weeks[wIdx];
+    const inMonth = w.inMonthDates;
+    if (inMonth.length === 0) continue;
+
+    const weekEntries = inMonth.map((d) => list[byDate.get(d)!]).filter(Boolean);
+    const hasLeave = weekEntries.some((s) => s.status === 'FERIAS' || s.status === 'ATESTADO');
+    if (hasLeave) continue;
+
+    const lockedHolidayDates = new Set(inMonth.filter((d) => isStoreClosedHoliday(d)));
+    const weekEndDate = inMonth[inMonth.length - 1];
+    const currentOffs = weekEntries.filter((s) => s.status !== 'TRABALHO');
+
+    if (inMonth.length === 7) {
+      if (currentOffs.length === 2 && isPrefixValid(weekEndDate)) {
+        continue;
+      }
+
+      // Calcular streak e domingos acumulados ANTES desta semana
+      const weekStartDate = inMonth[0];
+      let streakBefore = initialWorkStreak;
+      let sunBefore = initialConsecutiveSundays;
+      for (const s of list) {
+        if (s.date >= weekStartDate) break;
+        const isSun = isSunday(parseISO(s.date));
+        if (s.status === 'TRABALHO') {
+          streakBefore++;
+          if (isSun) sunBefore++;
+        } else {
+          streakBefore = 0;
+          if (isSun) sunBefore = 0;
+        }
+      }
+
+      const mustRestSun = sunBefore >= 2;
+      const sunDate = inMonth.find((d) => isSunday(parseISO(d))) || null;
+
+      // Gerar todos os pares possíveis de EXATAMENTE 2 folgas nesta semana (sempre contendo feriados fechados)
+      const pairs: [string, string][] = [];
+      for (let i = 0; i < inMonth.length; i++) {
+        for (let j = i + 1; j < inMonth.length; j++) {
+          const dA = inMonth[i];
+          const dB = inMonth[j];
+          let includesAllHolidays = true;
+          for (const h of lockedHolidayDates) {
+            if (h !== dA && h !== dB) {
+              includesAllHolidays = false;
+              break;
+            }
+          }
+          if (!includesAllHolidays) continue;
+          if (mustRestSun && sunDate && dA !== sunDate && dB !== sunDate) continue;
+          pairs.push([dA, dB]);
+        }
+      }
+
+      const currentOffSet = new Set(currentOffs.map((s) => s.date));
+
+      let bestPair: [string, string] | null = null;
+      let bestScore = Number.POSITIVE_INFINITY;
+
+      for (const [dA, dB] of pairs) {
+        const pairSet = new Set([dA, dB]);
+        let st = streakBefore;
+        let sn = sunBefore;
+        let valid = true;
+        for (const d of inMonth) {
+          const isSun = isSunday(parseISO(d));
+          if (pairSet.has(d)) {
+            st = 0;
+            if (isSun) sn = 0;
+          } else {
+            st++;
+            if (st > 5) {
+              valid = false;
+              break;
+            }
+            if (isSun) {
+              sn++;
+              if (sn >= 3) {
+                valid = false;
+                break;
+              }
+            }
+          }
+        }
+        if (!valid) continue;
+
+        // Pontuação: preferir manter folga fixa, manter dias já escolhidos, e terminar semana com streak baixo
+        const keepsFixed =
+          getDay(parseISO(dA)) === fixedDow || getDay(parseISO(dB)) === fixedDow ? 0 : 20;
+        const keptExisting =
+          (currentOffSet.has(dA) ? 0 : 8) + (currentOffSet.has(dB) ? 0 : 8);
+        const endStreakCost = st >= 4 ? (st - 2) * 5 : st;
+        const score = keepsFixed + keptExisting + endStreakCost;
+
+        if (score < bestScore) {
+          bestScore = score;
+          bestPair = [dA, dB];
+        }
+      }
+
+      // Se não houve par de 2 folgas válido (ex.: streakBefore === 5 na entrada da semana do Natal + 2 domingos seguidos),
+      // recua para a semana anterior (wIdx - 1) e substitui 1 folga dela pelo Domingo (zerando streakBefore e sunBefore).
+      if (!bestPair && wIdx > 0) {
+        const prevInMonth = weeks[wIdx - 1].inMonthDates;
+        const prevSun = prevInMonth.find((d) => isSunday(parseISO(d)));
+        if (prevInMonth.length === 7 && prevSun && !isStoreClosedHoliday(prevSun)) {
+          const prevHasLeave = prevInMonth.some((d) => {
+            const st = list[byDate.get(d)!]?.status;
+            return st === 'FERIAS' || st === 'ATESTADO';
+          });
+          if (!prevHasLeave) {
+            const prevStart = prevInMonth[0];
+            let prevStreakBefore = initialWorkStreak;
+            let prevSunBefore = initialConsecutiveSundays;
+            for (const s of list) {
+              if (s.date >= prevStart) break;
+              const isSun = isSunday(parseISO(s.date));
+              if (s.status === 'TRABALHO') {
+                prevStreakBefore++;
+                if (isSun) prevSunBefore++;
+              } else {
+                prevStreakBefore = 0;
+                if (isSun) prevSunBefore = 0;
+              }
+            }
+            // Encontrar par [outroDia, prevSun] válido na semana anterior (priorizando a folga fixa do colaborador!)
+            const orderedOthers = prevInMonth
+              .filter((d) => d !== prevSun)
+              .sort((a, b) => {
+                const aFixed = getDay(parseISO(a)) === fixedDow ? 0 : 1;
+                const bFixed = getDay(parseISO(b)) === fixedDow ? 0 : 1;
+                return aFixed - bFixed;
+              });
+            for (const other of orderedOthers) {
+              const pSet = new Set([other, prevSun]);
+              let st = prevStreakBefore;
+              let sn = prevSunBefore;
+              let ok = true;
+              for (const d of prevInMonth) {
+                const isSun = isSunday(parseISO(d));
+                if (pSet.has(d)) {
+                  st = 0;
+                  if (isSun) sn = 0;
+                } else {
+                  st++;
+                  if (st > 5) { ok = false; break; }
+                  if (isSun) { sn++; if (sn >= 3) { ok = false; break; } }
+                }
+              }
+              if (ok) {
+                for (const d of prevInMonth) {
+                  const idx = byDate.get(d)!;
+                  if (isStoreClosedHoliday(d)) continue;
+                  list[idx] = {
+                    ...list[idx],
+                    status: pSet.has(d) ? (isSunday(parseISO(d)) ? 'FOLGA_DOMINGO' : 'FOLGA') : 'TRABALHO'
+                  };
+                }
+                wIdx--; // reprocessar semana atual agora com streakBefore = 0 e sunBefore = 0
+                break;
+              }
+            }
+            continue;
+          }
+        }
+      }
+
+      if (bestPair) {
+        const pairSet = new Set(bestPair);
+        for (const d of inMonth) {
+          const idx = byDate.get(d)!;
+          if (lockedHolidayDates.has(d)) continue;
+          const isSun = isSunday(parseISO(d));
+          if (pairSet.has(d)) {
+            list[idx] = {
+              ...list[idx],
+              status: isSun ? 'FOLGA_DOMINGO' : 'FOLGA'
+            };
+          } else {
+            list[idx] = {
+              ...list[idx],
+              status: 'TRABALHO'
+            };
+          }
+        }
+      }
+    } else if (inMonth.length === 6) {
+      // Semana parcial de 6 dias na fronteira do mês: manter 1 ou 2 folgas e streak <= 5
+      if (currentOffs.length > 2) {
+        const removable = currentOffs.filter((s) => !lockedHolidayDates.has(s.date));
+        for (const rem of removable) {
+          if (weekEntries.filter((s) => s.status !== 'TRABALHO').length <= 2) break;
+          const idx = byDate.get(rem.date)!;
+          const prev = list[idx];
+          list[idx] = { ...prev, status: 'TRABALHO' };
+          if (!isPrefixValid(weekEndDate)) {
+            list[idx] = prev;
+          }
+        }
+      }
+    }
+  }
+
+  return list;
+}
+
+/**
  * Motor determinístico para geração de escala mensal exclusiva 5x2 (5 dias trabalho, 2 folgas/semana)
  * com conformidade total à CLT e garantia de abertura diária da loja (exceto Natal 25/12 e Ano Novo 01/01).
  */
@@ -295,6 +542,7 @@ export function generateCLTSchedule({
 
       // Datas já bloqueadas como descanso nesta semana (férias/atestado, feriado fechado e FOLGA FIXA)
       const baseOffDates = new Set<string>();
+      const holidayDatesInWeek = new Set<string>();
       let fixedOffDateInWeek: string | null = null;
 
       for (const dStr of weekDatesInMonth) {
@@ -305,6 +553,7 @@ export function generateCLTSchedule({
         }
         if (isStoreClosedHoliday(dStr)) {
           baseOffDates.add(dStr);
+          holidayDatesInWeek.add(dStr);
           continue;
         }
         if (getDay(parseISO(dStr)) === fixedOffDay) {
@@ -315,46 +564,57 @@ export function generateCLTSchedule({
 
       const chosenOffDates = new Set<string>(baseOffDates);
 
-      // Determinar a 2ª folga semanal (ESCOLHIDA PELA EMPRESA)
-      let companyChosenDate: string | null = null;
-
-      if (fixedOffDay !== 0 && mustRestSunday && sundayDateInMonth && !chosenOffDates.has(sundayDateInMonth)) {
-        // Semana de descanso dominical legal/escalonado: a 2ª folga escolhida pela empresa é o Domingo (FD)
-        companyChosenDate = sundayDateInMonth;
-      } else if (pinnedCompanyOffDay !== null) {
-        // Empresa definiu manualmente um dia preferencial específico para a 2ª folga deste colaborador
-        const pinnedDate = weekDatesInMonth.find(
-          (d) => getDay(parseISO(d)) === pinnedCompanyOffDay && !chosenOffDates.has(d)
-        );
-        if (pinnedDate) {
-          companyChosenDate = pinnedDate;
+      // Na semana com feriado fechado (ex.: Natal 25/12), ele já conta como 1 das 2 folgas da semana 5x2.
+      // Se o colaborador OBRIGATORIAMENTE precisa de Domingo FD (2 domingos seguidos trabalhados) e já tem
+      // feriado + folga fixa (2 folgas), substitui a folga fixa pelo Domingo FD para manter EXATAMENTE 2 folgas.
+      if (
+        weekDatesInMonth.length === 7 &&
+        consecutiveSundaysWorked >= 2 &&
+        sundayDateInMonth &&
+        !chosenOffDates.has(sundayDateInMonth)
+      ) {
+        if (chosenOffDates.size >= 2 && fixedOffDateInWeek && !holidayDatesInWeek.has(fixedOffDateInWeek)) {
+          chosenOffDates.delete(fixedOffDateInWeek);
         }
-      } else {
-        // 2ª folga DINÂMICA: escolhida pela empresa conforme cobertura diária e limites CLT 5x2
-        const requiredOffDays =
-          weekDatesInMonth.length === 7 ? 2 : weekDatesInMonth.length === 6 ? 1 : 0;
+        chosenOffDates.add(sundayDateInMonth);
+      }
 
-        // Verificar também se sem uma 2ª folga a sequência ultrapassaria 5 dias nesta semana
-        let simStreakWithoutExtra = workStreak;
-        let exceedsStreakWithoutExtra = false;
-        for (const dStr of weekDatesInMonth) {
-          if (chosenOffDates.has(dStr)) {
-            simStreakWithoutExtra = 0;
-          } else {
-            simStreakWithoutExtra++;
-            if (simStreakWithoutExtra > MAX_ALLOWED_STREAK) {
-              exceedsStreakWithoutExtra = true;
-              break;
+      // Determinar a 2ª folga semanal (ESCOLHIDA PELA EMPRESA) APENAS se a semana ainda tiver menos de 2 folgas!
+      let companyChosenDate: string | null = null;
+      const targetWeeklyOffs = weekDatesInMonth.length === 7 ? 2 : weekDatesInMonth.length === 6 ? 2 : 1;
+
+      if (chosenOffDates.size < targetWeeklyOffs) {
+        if (fixedOffDay !== 0 && mustRestSunday && sundayDateInMonth && !chosenOffDates.has(sundayDateInMonth)) {
+          // Semana de descanso dominical legal/escalonado: a 2ª folga escolhida pela empresa é o Domingo (FD)
+          companyChosenDate = sundayDateInMonth;
+        } else if (pinnedCompanyOffDay !== null) {
+          // Empresa definiu manualmente um dia preferencial específico para a 2ª folga deste colaborador
+          const pinnedDate = weekDatesInMonth.find(
+            (d) => getDay(parseISO(d)) === pinnedCompanyOffDay && !chosenOffDates.has(d)
+          );
+          if (pinnedDate) {
+            companyChosenDate = pinnedDate;
+          }
+        } else {
+          // 2ª folga DINÂMICA: escolhida pela empresa conforme cobertura diária e limites CLT 5x2
+          const requiredOffDays =
+            weekDatesInMonth.length === 7 ? 2 : weekDatesInMonth.length === 6 ? 1 : 0;
+
+          // Verificar também se sem uma 2ª folga a sequência ultrapassaria 5 dias nesta semana
+          let simStreakWithoutExtra = workStreak;
+          let exceedsStreakWithoutExtra = false;
+          for (const dStr of weekDatesInMonth) {
+            if (chosenOffDates.has(dStr)) {
+              simStreakWithoutExtra = 0;
+            } else {
+              simStreakWithoutExtra++;
+              if (simStreakWithoutExtra > MAX_ALLOWED_STREAK) {
+                exceedsStreakWithoutExtra = true;
+                break;
+              }
             }
           }
-        }
 
-        const needsCompanyOff =
-          chosenOffDates.size < requiredOffDays ||
-          exceedsStreakWithoutExtra ||
-          (weekDatesInMonth.length >= 6 && chosenOffDates.size < 2);
-
-        if (needsCompanyOff) {
           // Estimar quantos dias úteis até a folga fixa da próxima semana (para evitar streak > 5 na virada)
           const nextWeek = weekIdx + 1 < weeks.length ? weeks[weekIdx + 1] : null;
           let daysUntilNextFixedOff = 4;
@@ -366,70 +626,82 @@ export function generateCLTSchedule({
             daysUntilNextFixedOff = idxFixed >= 0 ? idxFixed : Math.min(nextDates.length, 4);
           }
 
-          const candidateDates = weekDatesInMonth.filter((d) => !chosenOffDates.has(d));
+          const needsCompanyOff =
+            chosenOffDates.size < requiredOffDays ||
+            exceedsStreakWithoutExtra ||
+            (weekDatesInMonth.length === 7 && chosenOffDates.size < 2) ||
+            (weekDatesInMonth.length === 6 &&
+              chosenOffDates.size < 2 &&
+              simStreakWithoutExtra + daysUntilNextFixedOff > MAX_ALLOWED_STREAK);
 
-          let bestDate: string | null = null;
-          let bestScore = Number.POSITIVE_INFINITY;
+          if (needsCompanyOff) {
 
-          for (const cand of candidateDates) {
-            const trialOff = new Set<string>(chosenOffDates);
-            trialOff.add(cand);
+            const candidateDates = weekDatesInMonth.filter((d) => !chosenOffDates.has(d));
 
-            let simStreak = workStreak;
-            let simSundays = consecutiveSundaysWorked;
-            let maxStreak = workStreak;
-            let invalid = false;
+            let bestDate: string | null = null;
+            let bestScore = Number.POSITIVE_INFINITY;
 
-            for (const dStr of weekDatesInMonth) {
-              const isSun = isSunday(parseISO(dStr));
-              if (trialOff.has(dStr)) {
-                simStreak = 0;
-                if (isSun) simSundays = 0;
-              } else {
-                simStreak++;
-                if (simStreak > maxStreak) maxStreak = simStreak;
-                if (simStreak > MAX_ALLOWED_STREAK) {
-                  invalid = true;
-                  break;
-                }
-                if (isSun) {
-                  simSundays++;
-                  if (simSundays >= 3) {
+            for (const cand of candidateDates) {
+              const trialOff = new Set<string>(chosenOffDates);
+              trialOff.add(cand);
+
+              let simStreak = workStreak;
+              let simSundays = consecutiveSundaysWorked;
+              let maxStreak = workStreak;
+              let invalid = false;
+
+              for (const dStr of weekDatesInMonth) {
+                const isSun = isSunday(parseISO(dStr));
+                if (trialOff.has(dStr)) {
+                  simStreak = 0;
+                  if (isSun) simSundays = 0;
+                } else {
+                  simStreak++;
+                  if (simStreak > maxStreak) maxStreak = simStreak;
+                  if (simStreak > MAX_ALLOWED_STREAK) {
                     invalid = true;
                     break;
                   }
+                  if (isSun) {
+                    simSundays++;
+                    if (simSundays >= 3) {
+                      invalid = true;
+                      break;
+                    }
+                  }
                 }
+              }
+
+              if (invalid) continue;
+
+              const { deptOff, storeOff } = getOffCount(deptKey, cand);
+              const candDow = getDay(parseISO(cand));
+              // Penalidade alta se terminar a semana com streak que impeça respeitar a folga fixa da próxima semana
+              const boundaryRiskPenalty = simStreak + daysUntilNextFixedOff > MAX_ALLOWED_STREAK ? 1000 : 0;
+              // Evitar concentrar 2ª folga no domingo se o colaborador não precisa de FD nesta semana
+              const nonNeededSundayPenalty = candDow === 0 && !mustRestSunday ? 6 : 0;
+              // Preferir manter a sequência final da semana <= 3 para facilitar a próxima semana
+              const endStreakPenalty = simStreak >= 4 ? (simStreak - 2) * 4 : 0;
+              // Desempate determinístico variando entre colaboradores e semanas
+              const rotationTieBreak = ((candDow - ((empIndex + weekIdx * 2) % 7) + 7) % 7) * 0.05;
+
+              const score =
+                deptOff * 100 +
+                storeOff * 20 +
+                boundaryRiskPenalty +
+                nonNeededSundayPenalty +
+                endStreakPenalty +
+                rotationTieBreak;
+
+              if (score < bestScore) {
+                bestScore = score;
+                bestDate = cand;
               }
             }
 
-            if (invalid) continue;
-
-            const { deptOff, storeOff } = getOffCount(deptKey, cand);
-            const candDow = getDay(parseISO(cand));
-            const boundaryRiskPenalty = simStreak + daysUntilNextFixedOff > MAX_ALLOWED_STREAK ? 35 : 0;
-            // Evitar concentrar 2ª folga no domingo se o colaborador não precisa de FD nesta semana
-            const nonNeededSundayPenalty = candDow === 0 && !mustRestSunday ? 6 : 0;
-            // Preferir manter a sequência final da semana <= 3 para facilitar a próxima semana
-            const endStreakPenalty = simStreak >= 4 ? (simStreak - 2) * 4 : 0;
-            // Desempate determinístico variando entre colaboradores e semanas
-            const rotationTieBreak = ((candDow - ((empIndex + weekIdx * 2) % 7) + 7) % 7) * 0.05;
-
-            const score =
-              deptOff * 100 +
-              storeOff * 20 +
-              boundaryRiskPenalty +
-              nonNeededSundayPenalty +
-              endStreakPenalty +
-              rotationTieBreak;
-
-            if (score < bestScore) {
-              bestScore = score;
-              bestDate = cand;
+            if (bestDate) {
+              companyChosenDate = bestDate;
             }
-          }
-
-          if (bestDate) {
-            companyChosenDate = bestDate;
           }
         }
       }
@@ -510,7 +782,14 @@ export function generateCLTSchedule({
       }
     });
 
-    empShiftsMap.set(employee.id, empShifts);
+    const normalizedEmpShifts = enforceExactTwoOffDaysPerWeek(
+      employee,
+      empShifts,
+      weeks.map((w) => ({ dates: w.dates, inMonthDates: w.dates.filter((d) => allDatesSet.has(d)) })),
+      state.currentWorkStreak,
+      state.consecutiveSundaysWorked
+    );
+    empShiftsMap.set(employee.id, normalizedEmpShifts);
   });
 
   // FASE 2: Garantia de Abertura Diária Obrigatória (todos os dias abertos com >= 1 colaborador trabalhando)
@@ -889,65 +1168,10 @@ export function copyWeekSchedule({
       }
     }
 
-    // Guarda CLT 5x2 por colaborador: corrige automaticamente > 5 dias seguidos, >= 3 domingos seguidos
-    // e semana completa com < 2 folgas sem alterar FERIAS/ATESTADO nem Natal/Ano Novo.
-    let streak = 0;
-    let sunStreak = 0;
-    for (let i = 0; i < empList.length; i++) {
-      const sh = empList[i];
-      const dow = getDay(parseISO(sh.date));
-      const isSun = dow === 0;
-      if (sh.status === 'FERIAS' || sh.status === 'ATESTADO' || isStoreClosedHoliday(sh.date)) {
-        streak = 0;
-        if (isSun) sunStreak = 0;
-        continue;
-      }
-      if (sh.status === 'TRABALHO') {
-        if (isSun && sunStreak >= 2) {
-          empList[i] = { ...sh, status: 'FOLGA_DOMINGO' };
-          sunStreak = 0;
-          streak = 0;
-        } else if (streak >= 5) {
-          empList[i] = { ...sh, status: isSun ? 'FOLGA_DOMINGO' : 'FOLGA' };
-          streak = 0;
-          if (isSun) sunStreak = 0;
-        } else {
-          streak++;
-          if (isSun) sunStreak++;
-        }
-      } else {
-        streak = 0;
-        if (isSun) sunStreak = 0;
-      }
-    }
-
-    // Garantir ao menos 2 folgas em semanas completas de 7 dias
-    for (const week of weeks) {
-      if (week.inMonthDates.length < 6) continue;
-      const requiredOff = week.inMonthDates.length === 7 ? 2 : 1;
-      const weekEntries = week.inMonthDates
-        .map((d) => empList.find((s) => s.date === d)!)
-        .filter(Boolean);
-      let offCount = weekEntries.filter((s) => s.status !== 'TRABALHO').length;
-      if (offCount < requiredOff) {
-        const fixedDow = emp.preferredWeekdayOff ?? 0;
-        const candidates = weekEntries
-          .filter((s) => s.status === 'TRABALHO' && !isStoreClosedHoliday(s.date))
-          .sort((a, b) => {
-            const aFixed = getDay(parseISO(a.date)) === fixedDow ? 0 : 1;
-            const bFixed = getDay(parseISO(b.date)) === fixedDow ? 0 : 1;
-            return aFixed - bFixed;
-          });
-        for (const cand of candidates) {
-          if (offCount >= requiredOff) break;
-          const dow = getDay(parseISO(cand.date));
-          cand.status = dow === 0 ? 'FOLGA_DOMINGO' : 'FOLGA';
-          offCount++;
-        }
-      }
-    }
-
-    resultMap.set(emp.id, empList);
+    // Normalização CLT 5x2 exata: garante EXATAMENTE 2 folgas por semana completa (já contando domingo e feriado),
+    // máximo 5 dias contínuos e máximo 2 domingos seguidos sem nunca gerar 3 folgas na semana.
+    const normalizedList = enforceExactTwoOffDaysPerWeek(emp, empList, weeks, 0, 0);
+    resultMap.set(emp.id, normalizedList);
   }
 
   // Garantir cobertura diária na loja se >= 2 colaboradores

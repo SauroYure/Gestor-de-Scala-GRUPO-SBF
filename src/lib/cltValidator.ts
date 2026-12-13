@@ -116,7 +116,7 @@ export function validateCLTCompliance(
       }
     }
 
-    // 3. Validação Semanal 5x2 (Cada semana completa deve possuir pelo menos 2 folgas)
+    // 3. Validação Semanal 5x2 (Cada semana completa deve possuir EXATAMENTE 2 folgas, já contando o domingo)
     const weeksMap = new Map<string, ShiftEntry[]>();
     for (const shift of empShifts) {
       const dateObj = parseISO(shift.date);
@@ -131,25 +131,34 @@ export function validateCLTCompliance(
       const weekEndStr = format(endOfWeek(parseISO(weekStartStr), { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const weekRange = `${weekStartStr} a ${weekEndStr}`;
 
-      const requiredOffDays = weekShifts.length === 7 ? 2 : weekShifts.length === 6 ? 1 : 0;
-      if (requiredOffDays > 0) {
-        const offDaysCount = weekShifts.filter(
-          (s) =>
-            s.status === 'FOLGA' ||
-            s.status === 'FOLGA_DOMINGO' ||
-            s.status === 'FERIAS' ||
-            s.status === 'ATESTADO'
-        ).length;
+      const hasLeave = weekShifts.some((s) => s.status === 'FERIAS' || s.status === 'ATESTADO');
+      const offDaysCount = weekShifts.filter(
+        (s) =>
+          s.status === 'FOLGA' ||
+          s.status === 'FOLGA_DOMINGO' ||
+          s.status === 'FERIAS' ||
+          s.status === 'ATESTADO'
+      ).length;
 
-        if (offDaysCount < requiredOffDays) {
-          fiveTwoViolations.push({
-            employeeId: emp.id,
-            employeeName: emp.name,
-            weekRange,
-            offDaysCount,
-            message: `O colaborador em regime 5x2 teve apenas ${offDaysCount} folga(s) na semana de ${weekRange}. O regime 5x2 exige obrigatoriamente 2 dias de folga por semana completa (máximo 5 dias trabalhados).`
-          });
-        }
+      const requiredOffDays = weekShifts.length === 7 ? 2 : weekShifts.length === 6 ? 1 : 0;
+      if (requiredOffDays > 0 && offDaysCount < requiredOffDays) {
+        fiveTwoViolations.push({
+          employeeId: emp.id,
+          employeeName: emp.name,
+          weekRange,
+          offDaysCount,
+          message: `O colaborador em regime 5x2 teve apenas ${offDaysCount} folga(s) na semana de ${weekRange}. O regime 5x2 exige obrigatoriamente 2 dias de folga por semana completa (máximo 5 dias trabalhados).`
+        });
+      }
+
+      if (weekShifts.length === 7 && !hasLeave && offDaysCount > 2) {
+        fiveTwoViolations.push({
+          employeeId: emp.id,
+          employeeName: emp.name,
+          weekRange,
+          offDaysCount,
+          message: `O colaborador em regime 5x2 ficou com ${offDaysCount} folgas na semana de ${weekRange}. Na escala 5x2 devem existir exatamente 2 folgas por semana (já contando o domingo/feriado) e 5 dias trabalhados.`
+        });
       }
     }
   }

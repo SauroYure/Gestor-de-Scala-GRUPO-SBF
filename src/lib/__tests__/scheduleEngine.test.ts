@@ -1,4 +1,4 @@
-import { generateCLTSchedule, generate5x2Schedule } from '../scheduleEngine';
+import { generateCLTSchedule, generate5x2Schedule, copyWeekSchedule } from '../scheduleEngine';
 import { validateCLTCompliance } from '../cltValidator';
 import { EmployeeInfo } from '../types';
 
@@ -206,6 +206,21 @@ export function runAllTests(): boolean {
     throw new Error('Validador deveria acusar loja fechada em dia aberto (2026-12-10).');
   }
   console.log('✅ Teste de Detecção de Violações (Natal/Ano Novo e Cobertura Diária) APROVADO.');
+
+  // Teste 6: Validador detecta excesso de folgas (3 folgas na mesma semana) e copyWeekSchedule mantém exatamente 2 folgas/semana
+  const copiedDec = copyWeekSchedule({
+    year: 2026,
+    month: 12,
+    employees: mockEmployees,
+    existingShifts: shiftsDec,
+    sourceWeekIndex: 1,
+    copyScope: 'full'
+  });
+  const copiedReport = validateCLTCompliance(mockEmployees, copiedDec);
+  if (!copiedReport.isCompliant || copiedReport.summary.score !== 100) {
+    throw new Error(`copyWeekSchedule falhou conformidade exata de 2 folgas/semana: ${JSON.stringify(copiedReport)}`);
+  }
+  console.log('✅ Teste de Cópia de Semanas e Exatamente 2 Folgas/Semana (contando Domingo) APROVADO.');
 
   console.log('🎉 TODOS OS CRITÉRIOS DE ACEITAÇÃO FORAM VALIDADOS COM SUCESSO!');
   return true;
