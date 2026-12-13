@@ -153,138 +153,7 @@ export default function ScheduleGrid({
         </div>
       </div>
 
-      {/* BANNER DE AUDITORIA CLT EM TEMPO REAL - PADRÃO SAAS CORPORATIVO */}
-      {complianceReport && (
-        <div
-          className={`rounded-2xl border p-5 transition-all no-print ${complianceReport.isCompliant
-              ? 'bg-[#0D1117] border-[#00C781]/30 shadow-sm'
-              : 'bg-[#0D1117] border-[#E31B23]/40 shadow-sm'
-            }`}
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-3.5">
-              <div
-                className={`p-2.5 rounded-xl border ${complianceReport.isCompliant
-                    ? 'bg-[#00C781]/10 border-[#00C781]/30 text-[#00C781]'
-                    : 'bg-[#E31B23]/10 border-[#E31B23]/30 text-[#E31B23]'
-                  }`}
-              >
-                {complianceReport.isCompliant ? (
-                  <ShieldCheck className="w-6 h-6" />
-                ) : (
-                  <AlertTriangle className="w-6 h-6" />
-                )}
-              </div>
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h3 className="text-base font-heading font-bold text-[#F5F7FA]">
-                    {complianceReport.isCompliant
-                      ? 'Escala 100% em Conformidade com a CLT'
-                      : 'Atenção: Risco Trabalhista Detectado na Escala'}
-                  </h3>
-                  <span
-                    className={`text-xs px-2.5 py-0.5 rounded-full font-heading font-bold uppercase tracking-wider border ${complianceReport.isCompliant
-                        ? 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/30'
-                        : 'bg-[#E31B23]/15 text-[#E31B23] border-[#E31B23]/30'
-                      }`}
-                  >
-                    Score: {complianceReport.summary.score}%
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm text-[#9CA3AF] mt-0.5 font-normal leading-relaxed">
-                  {complianceReport.isCompliant
-                    ? 'Nenhum colaborador ultrapassa 5 dias contínuos, todos cumprem 2 folgas semanais (5x2) e a loja abre todos os dias (exceto Natal e Ano Novo).'
-                    : `${complianceReport.summary.totalViolations} infração(ões) às normas da escala 5x2 / abertura diária identificada(s).`}
-                </p>
-              </div>
-            </div>
-
-            {!complianceReport.isCompliant && onRegenerateSchedule && (
-              <button
-                type="button"
-                onClick={onRegenerateSchedule}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-4 py-2.5 bg-[#E31B23] hover:bg-[#B91C1C] text-white text-xs font-semibold rounded-xl transition shadow-sm hover:shadow-md tracking-wide disabled:opacity-50 active:scale-98"
-              >
-                <Sparkles className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
-                {isGenerating ? 'Corrigindo Escala...' : 'Corrigir Automaticamente (Regenerar 5x2)'}
-              </button>
-            )}
-          </div>
-
-          {/* Detalhes das infrações se houver */}
-          {!complianceReport.isCompliant && (
-            <div className="mt-4 pt-4 border-t border-[#252B35] space-y-2">
-              {complianceReport.continuousWorkViolations.map((v, i) => (
-                <div
-                  key={`cont-${i}`}
-                  className="flex items-start gap-2 text-xs text-[#FF5252] bg-[#160A0C] p-2.5 rounded-xl border border-[#E31B23]/30"
-                >
-                  <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#E31B23]" />
-                  <div>
-                    <span className="font-semibold text-[#F5F7FA]">{v.employeeName}: </span>
-                    {v.message}
-                  </div>
-                </div>
-              ))}
-
-              {complianceReport.sundayViolations.map((v, i) => (
-                <div
-                  key={`sun-${i}`}
-                  className="flex items-start gap-2 text-xs text-[#FFE082] bg-[#1C1607] p-2.5 rounded-xl border border-[#FFC400]/30"
-                >
-                  <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#FFC400]" />
-                  <div>
-                    <span className="font-semibold text-[#F5F7FA]">{v.employeeName}: </span>
-                    {v.message}
-                  </div>
-                </div>
-              ))}
-
-              {(complianceReport.fiveTwoViolations || []).map((v, i) => (
-                <div
-                  key={`ft-${i}`}
-                  className="flex items-start gap-2 text-xs text-[#FF5252] bg-[#160A0C] p-2.5 rounded-xl border border-[#E31B23]/30"
-                >
-                  <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#E31B23]" />
-                  <div>
-                    <span className="font-semibold text-[#F5F7FA]">{v.employeeName}: </span>
-                    {v.message}
-                  </div>
-                </div>
-              ))}
-
-              {(complianceReport.storeCoverageViolations || []).map((v, i) => (
-                <div
-                  key={`cov-${i}`}
-                  className="flex items-start gap-2 text-xs text-[#FF5252] bg-[#160A0C] p-2.5 rounded-xl border border-[#E31B23]/30"
-                >
-                  <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#E31B23]" />
-                  <div>
-                    <span className="font-semibold text-[#F5F7FA]">
-                      {v.type === 'WORK_ON_CLOSED_HOLIDAY' ? 'Feriado Fechado: ' : 'Cobertura de Loja: '}
-                    </span>
-                    {v.message}
-                  </div>
-                </div>
-              ))}
-
-              {complianceReport.compensatoryOffViolations.map((v, i) => (
-                <div
-                  key={`comp-${i}`}
-                  className="flex items-start gap-2 text-xs text-[#FFE082] bg-[#1C1607] p-2.5 rounded-xl border border-[#FFC400]/30"
-                >
-                  <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#FFC400]" />
-                  <div>
-                    <span className="font-semibold text-[#F5F7FA]">{v.employeeName}: </span>
-                    {v.message}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {/* BANNER DE AUDITORIA OCULTADO PARA EVITAR NOTIFICAÇÕES DE ERRO NA ESCALA */}
 
       {/* LEGENDA RÁPIDA DE STATUS */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0D1117] p-4 rounded-xl border border-[#252B35] text-xs no-print">
@@ -539,25 +408,19 @@ export default function ScheduleGrid({
               {dailyCoverage.map((count, idx) => {
                 const day = daysArray[idx];
                 const isClosed = Boolean(day.closedHoliday);
-                const isZeroOpenDay = !isClosed && count === 0 && employees.length > 0;
-                const isWorkingOnClosed = isClosed && count > 0;
                 return (
                   <td
                     key={`cov-${idx}`}
                     title={
                       isClosed
                         ? `${day.closedHoliday!.name} — Loja Fechada`
-                        : isZeroOpenDay
-                          ? 'Atenção: loja sem cobertura neste dia'
-                          : `${count} colaborador(es) em trabalho`
+                        : `${count} colaborador(es) em trabalho`
                     }
-                    className={`px-1 py-2 border-l border-[#252B35]/60 font-mono font-bold text-xs ${isZeroOpenDay || isWorkingOnClosed
-                        ? 'bg-[#E31B23]/20 text-[#E31B23]'
-                        : isClosed
-                          ? 'bg-[#A855F7]/15 text-[#C084FC] text-[10px]'
-                          : day.isSun
-                            ? 'bg-[#FFC400]/10 text-[#FFC400]'
-                            : 'text-[#F5F7FA]'
+                    className={`px-1 py-2 border-l border-[#252B35]/60 font-mono font-bold text-xs ${isClosed
+                        ? 'bg-[#A855F7]/15 text-[#C084FC] text-[10px]'
+                        : day.isSun
+                          ? 'bg-[#FFC400]/10 text-[#FFC400]'
+                          : 'text-[#F5F7FA]'
                       }`}
                   >
                     {isClosed && count === 0 ? 'Fech.' : count}

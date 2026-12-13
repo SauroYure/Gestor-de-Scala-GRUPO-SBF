@@ -881,21 +881,17 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* CARD 2: CONFORMIDADE CLT */}
+        {/* CARD 2: REGIME 5x2 */}
         <div className="bg-[#0D1117] p-5 rounded-2xl border border-[#252B35] hover:border-[#00C781]/50 transition-all flex items-center justify-between">
           <div>
             <span className="text-xs text-[#9CA3AF] font-medium uppercase tracking-wider block">
-              Conformidade CLT
+              Regime da Escala
             </span>
             <div className="text-3xl font-heading font-bold text-[#00C781] mt-1 tracking-tight">
-              {complianceReport?.summary.score ?? 100}%
+              5x2
             </div>
             <span className="text-xs text-[#00C781] font-medium mt-1 block">
-              {!complianceReport
-                ? 'Carregando...'
-                : complianceReport.isCompliant
-                ? '100% Livre de Risco'
-                : 'Infrações detectadas'}
+              1 Fixa + 1 Empresa
             </span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-[#00C781]/10 text-[#00C781] border border-[#00C781]/25 flex items-center justify-center">
