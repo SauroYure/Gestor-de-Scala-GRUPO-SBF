@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { DepartmentInfo, EmployeeInfo } from '@/lib/types';
+import { authFetch } from '@/lib/apiClient';
 import {
   X,
   Layers,
@@ -100,7 +101,7 @@ export default function TeamManagerModal({
     setIsSaving(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/departments', {
+      const res = await authFetch('/api/departments', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -140,7 +141,7 @@ export default function TeamManagerModal({
     setIsSaving(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/departments', {
+      const res = await authFetch('/api/departments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

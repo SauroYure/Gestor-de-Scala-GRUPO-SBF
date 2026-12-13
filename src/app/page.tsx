@@ -17,6 +17,7 @@ import LoginScreen from '@/components/LoginScreen';
 import AccessManagerModal from '@/components/AccessManagerModal';
 import TeamManagerModal from '@/components/TeamManagerModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
+import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
   Calendar,
   Sparkles,
@@ -58,6 +59,7 @@ export default function HomePage() {
   // Estados de Autenticação & Permissão
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
 
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
@@ -72,10 +74,7 @@ export default function HomePage() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/auth/me', {
-          credentials: 'include',
-          cache: 'no-store'
-        });
+        const res = await authFetch('/api/auth/me');
         if (res.ok && active) {
           const data = await res.json();
           if (data.authenticated && data.user) {
@@ -97,6 +96,7 @@ export default function HomePage() {
   }, []);
 
   const handleLoginSuccess = (user: AuthUser) => {
+    setSessionNotice(null);
     setCurrentUser(user);
     setSelectedDeptId('');
     setSearchQuery('');
@@ -109,12 +109,14 @@ export default function HomePage() {
   };
 
   const handleLogout = async () => {
+    clearStoredAuthToken();
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await authFetch('/api/auth/logout', { method: 'POST' });
     } catch {
       // ignora erro de rede ao sair
     }
     setCurrentUser(null);
+    setSessionNotice(null);
     setStores([]);
     setSelectedStoreId('');
     setDepartments([]);
@@ -157,11 +159,10 @@ export default function HomePage() {
   const loadStores = useCallback(async () => {
     if (!currentUser) return;
     try {
-      const res = await fetch('/api/stores', {
-        credentials: 'include',
-        cache: 'no-store'
-      });
+      const res = await authFetch('/api/stores');
       if (res.status === 401) {
+        clearStoredAuthToken();
+        setSessionNotice('Sua sessão expirou. Faça login novamente.');
         setCurrentUser(null);
         setIsLoading(false);
         return;
@@ -199,11 +200,10 @@ export default function HomePage() {
     if (!currentUser) return;
     try {
       const query = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
-      const res = await fetch(`/api/departments${query}`, {
-        credentials: 'include',
-        cache: 'no-store'
-      });
+      const res = await authFetch(`/api/departments${query}`);
       if (res.status === 401) {
+        clearStoredAuthToken();
+        setSessionNotice('Sua sessão expirou. Faça login novamente.');
         setCurrentUser(null);
         return;
       }
@@ -240,12 +240,12 @@ export default function HomePage() {
         queryParams.set('departmentId', selectedDeptId);
       }
 
-      const scheduleRes = await fetch(`/api/schedule?${queryParams.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
+      const scheduleRes = await authFetch(`/api/schedule?${queryParams.toString()}`, {
         signal: controller.signal
       });
       if (scheduleRes.status === 401) {
+        clearStoredAuthToken();
+        setSessionNotice('Sua sessão expirou. Faça login novamente.');
         setCurrentUser(null);
         return;
       }
@@ -299,7 +299,7 @@ export default function HomePage() {
     setIsGenerating(true);
     setFeedbackMessage(null);
     try {
-      const res = await fetch('/api/schedule/generate', {
+      const res = await authFetch('/api/schedule/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -339,7 +339,7 @@ export default function HomePage() {
     notes?: string | null
   ) => {
     try {
-      const res = await fetch('/api/schedule', {
+      const res = await authFetch('/api/schedule', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -683,7 +683,7 @@ export default function HomePage() {
   }
 
   if (!currentUser) {
-    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} noticeMessage={sessionNotice} />;
   }
 
   return (

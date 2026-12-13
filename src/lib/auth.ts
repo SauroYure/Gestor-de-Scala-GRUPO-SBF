@@ -304,8 +304,15 @@ export function verifySessionToken(token: string | undefined): AuthUser | null {
 }
 
 export function getSessionFromRequest(request: NextRequest): AuthUser | null {
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(token);
+  const authHeader = request.headers.get('authorization');
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    const bearerToken = authHeader.slice(7).trim();
+    const bearerUser = verifySessionToken(bearerToken);
+    if (bearerUser) return bearerUser;
+  }
+
+  const cookieToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  return verifySessionToken(cookieToken);
 }
 
 export function attachSessionCookie(response: NextResponse, user: AuthUser): NextResponse {

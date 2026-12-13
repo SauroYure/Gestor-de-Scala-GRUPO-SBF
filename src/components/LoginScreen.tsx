@@ -2,13 +2,15 @@
 
 import React, { useState } from 'react';
 import { AuthUser } from '@/lib/types';
+import { setStoredAuthToken } from '@/lib/apiClient';
 import { Lock, Mail, Eye, EyeOff, ShieldCheck, AlertCircle, LogIn } from 'lucide-react';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: AuthUser) => void;
+  noticeMessage?: string | null;
 }
 
-export default function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
+export default function LoginScreen({ onLoginSuccess, noticeMessage }: LoginScreenProps) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -38,6 +40,9 @@ export default function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
       const data = await res.json();
       if (res.ok && data.user) {
+        if (data.token) {
+          setStoredAuthToken(data.token);
+        }
         onLoginSuccess(data.user);
       } else {
         setErrorMessage(data.error || 'Credenciais inválidas.');
@@ -72,10 +77,10 @@ export default function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
         {/* Formulário */}
         <form onSubmit={handleSubmit} className="p-7 space-y-5">
-          {errorMessage && (
+          {(errorMessage || noticeMessage) && (
             <div className="p-3 rounded-xl text-xs font-medium bg-[#E31B23]/10 text-[#FF5252] border border-[#E31B23]/30 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{errorMessage}</span>
+              <span>{errorMessage || noticeMessage}</span>
             </div>
           )}
 

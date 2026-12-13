@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { attachSessionCookie, authenticateUser } from '@/lib/auth';
+import { attachSessionCookie, authenticateUser, createSessionToken } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,10 +24,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const token = createSessionToken(user);
     const response = NextResponse.json({
       success: true,
-      user
+      user,
+      token
     });
+    response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
 
     return attachSessionCookie(response, user);
   } catch (error) {

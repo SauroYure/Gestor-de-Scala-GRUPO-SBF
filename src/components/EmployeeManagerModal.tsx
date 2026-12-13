@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { EmployeeInfo, DepartmentInfo, StoreInfo, ScheduleRegime } from '@/lib/types';
+import { authFetch } from '@/lib/apiClient';
 import {
   UserPlus,
   Trash2,
@@ -202,7 +203,7 @@ export default function EmployeeManagerModal({
     try {
       if (editingId) {
         // MODO EDIÇÃO (PUT)
-        const res = await fetch('/api/employees', {
+        const res = await authFetch('/api/employees', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -230,7 +231,7 @@ export default function EmployeeManagerModal({
         }
       } else {
         // MODO CRIAÇÃO (POST)
-        const res = await fetch('/api/employees', {
+        const res = await authFetch('/api/employees', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -269,7 +270,7 @@ export default function EmployeeManagerModal({
     if (!confirm(`Tem certeza que deseja remover o colaborador "${empName}" da escala?`)) return;
 
     try {
-      const res = await fetch(`/api/employees?id=${id}`, {
+      const res = await authFetch(`/api/employees?id=${id}`, {
         method: 'DELETE'
       });
       if (res.ok) {

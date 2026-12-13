@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { StoreInfo } from '@/lib/types';
+import { authFetch } from '@/lib/apiClient';
 import {
   Building2,
   Plus,
@@ -58,7 +59,7 @@ export default function StoreSelectorModal({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/stores', {
+      const res = await authFetch('/api/stores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

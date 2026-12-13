@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AuthUser } from '@/lib/types';
+import { authFetch } from '@/lib/apiClient';
 import {
   X,
   KeyRound,
@@ -34,7 +35,7 @@ export default function AccessManagerModal({ isOpen, onClose }: AccessManagerMod
   const loadUsers = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/auth/users');
+      const res = await authFetch('/api/auth/users');
       if (res.ok) {
         const data = await res.json();
         setUsers(data.users || []);
@@ -68,7 +69,7 @@ export default function AccessManagerModal({ isOpen, onClose }: AccessManagerMod
     setIsSaving(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/auth/users', {
+      const res = await authFetch('/api/auth/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
