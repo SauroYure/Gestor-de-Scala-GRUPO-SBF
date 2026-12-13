@@ -172,9 +172,9 @@ export default function HomePage() {
         setStores(storeList);
         if (currentUser.role === 'STORE_USER' && currentUser.storeId) {
           setSelectedStoreId(currentUser.storeId);
-        } else if (storeList.length > 0 && !selectedStoreId) {
-          setSelectedStoreId(storeList[0].id);
-        } else if (storeList.length === 0) {
+        } else if (storeList.length > 0) {
+          setSelectedStoreId((prev) => prev || storeList[0].id);
+        } else {
           setIsLoading(false);
         }
       } else {
@@ -186,7 +186,7 @@ export default function HomePage() {
       setFeedbackMessage({ type: 'error', text: 'Falha de conexão ao carregar as lojas.' });
       setIsLoading(false);
     }
-  }, [currentUser, selectedStoreId]);
+  }, [currentUser]);
 
   useEffect(() => {
     if (currentUser) {
@@ -198,8 +198,11 @@ export default function HomePage() {
   const loadDepartments = useCallback(async (storeId?: string) => {
     if (!currentUser) return;
     try {
-      const query = storeId ? `?storeId=${storeId}` : '';
-      const res = await fetch(`/api/departments${query}`);
+      const query = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+      const res = await fetch(`/api/departments${query}`, {
+        credentials: 'include',
+        cache: 'no-store'
+      });
       if (res.status === 401) {
         setCurrentUser(null);
         return;
@@ -219,10 +222,12 @@ export default function HomePage() {
     }
   }, [currentUser, selectedStoreId, loadDepartments]);
 
-  // Carregar dados de Escala e Colaboradores da Loja
+  // Carregar dados de Escala e Colaboradores da Loja em uma única requisição rápida
   const loadScheduleData = useCallback(async () => {
     if (!currentUser || !selectedStoreId) return;
     setIsLoading(true);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
     try {
       const queryParams = new URLSearchParams({
         year: String(selectedYear),
@@ -235,28 +240,40 @@ export default function HomePage() {
         queryParams.set('departmentId', selectedDeptId);
       }
 
-      const [scheduleRes, allEmpsRes] = await Promise.all([
-        fetch(`/api/schedule?${queryParams.toString()}`),
-        fetch(`/api/employees?storeId=${encodeURIComponent(selectedStoreId)}`)
-      ]);
-      if (scheduleRes.status === 401 || allEmpsRes.status === 401) {
+      const scheduleRes = await fetch(`/api/schedule?${queryParams.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      if (scheduleRes.status === 401) {
         setCurrentUser(null);
         return;
       }
       if (scheduleRes.ok) {
         const data = await scheduleRes.json();
-        setEmployees(data.employees || []);
+        const emps: EmployeeInfo[] = data.employees || [];
+        setEmployees(emps);
+        setAllStoreEmployees(data.allStoreEmployees || emps);
         setShifts(data.shifts || []);
         setComplianceReport(data.complianceReport || null);
+      } else {
+        const errData = await scheduleRes.json().catch(() => ({}));
+        setFeedbackMessage({
+          type: 'error',
+          text: errData.error || `Erro ${scheduleRes.status} ao carregar a escala da loja.`
+        });
       }
-      if (allEmpsRes.ok) {
-        const allData = await allEmpsRes.json();
-        setAllStoreEmployees(allData.employees || []);
-      }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Erro ao buscar dados:', err);
-      setFeedbackMessage({ type: 'error', text: 'Não foi possível carregar os dados da escala.' });
+      setFeedbackMessage({
+        type: 'error',
+        text:
+          err?.name === 'AbortError'
+            ? 'O servidor demorou para responder. Clique no botão de atualizar para tentar novamente.'
+            : 'Não foi possível carregar os dados da escala.'
+      });
     } finally {
+      clearTimeout(timeoutId);
       setIsLoading(false);
     }
   }, [currentUser, selectedYear, selectedMonth, selectedStoreId, selectedDeptId]);
@@ -871,7 +888,11 @@ export default function HomePage() {
               {complianceReport?.summary.score ?? 100}%
             </div>
             <span className="text-xs text-[#00C781] font-medium mt-1 block">
-              {complianceReport?.isCompliant ? '100% Livre de Risco' : 'Infrações detectadas'}
+              {!complianceReport
+                ? 'Carregando...'
+                : complianceReport.isCompliant
+                ? '100% Livre de Risco'
+                : 'Infrações detectadas'}
             </span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-[#00C781]/10 text-[#00C781] border border-[#00C781]/25 flex items-center justify-center">

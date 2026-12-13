@@ -18,19 +18,25 @@ export async function GET(request: NextRequest) {
     const storeId = resolveAuthorizedStoreId(auth.user, searchParams.get('storeId'));
     const departmentId = searchParams.get('departmentId') || undefined;
 
-    const employees = await getEmployees(storeId, departmentId);
+    const allStoreEmployees = await getEmployees(storeId);
+    const employees = departmentId
+      ? allStoreEmployees.filter((e) => e.departmentId === departmentId)
+      : allStoreEmployees;
     const shifts = await getShiftsForMonth(year, month, storeId, departmentId);
     const complianceReport = validateCLTCompliance(employees, shifts);
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       year,
       month,
       storeId,
       departmentId,
       employees,
+      allStoreEmployees,
       shifts,
       complianceReport
     });
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res;
   } catch (error) {
     console.error('Erro na rota GET /api/schedule:', error);
     return NextResponse.json(

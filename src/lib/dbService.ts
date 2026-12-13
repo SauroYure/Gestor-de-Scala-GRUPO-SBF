@@ -1,4 +1,4 @@
-import { getPrismaClient } from './prisma';
+import { getPrismaClient, disablePrismaClient } from './prisma';
 import { DepartmentInfo, EmployeeInfo, ShiftEntry, ShiftStatus, StoreInfo, ScheduleRegime } from './types';
 import type { ShiftStatus as PrismaShiftStatus } from '@prisma/client';
 import {
@@ -14,10 +14,11 @@ import {
 
 let dbAvailableCache: boolean | null = null;
 let lastDbCheck = 0;
-const DB_CHECK_INTERVAL_MS = 60000; // revalida a cada 60s
+const DB_CHECK_INTERVAL_MS = 300000; // revalida a cada 5 min
 
 /**
- * Verifica se a conexão com o banco Prisma está disponível com cache e timeout rápido
+ * Verifica se a conexão com o banco Prisma está disponível com cache e timeout rápido.
+ * Se falhar, desconecta o cliente para não manter sockets abertos em Serverless Functions.
  */
 async function isDbAvailable(): Promise<boolean> {
   const prisma = getPrismaClient();
@@ -32,16 +33,19 @@ async function isDbAvailable(): Promise<boolean> {
   }
   try {
     const checkPromise = prisma.$queryRaw`SELECT 1`;
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('db-timeout')), 1000)
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('db-timeout')), 1500);
+    });
     await Promise.race([checkPromise, timeoutPromise]);
+    if (timer) clearTimeout(timer);
     dbAvailableCache = true;
     lastDbCheck = now;
     return true;
   } catch {
     dbAvailableCache = false;
     lastDbCheck = now;
+    void disablePrismaClient();
     return false;
   }
 }

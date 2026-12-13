@@ -2,15 +2,26 @@ import type { PrismaClient as PrismaClientType } from '@prisma/client';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClientType | null | undefined;
+  prismaDisabled: boolean | undefined;
 };
 
 /**
- * Inicialização lazy e segura do Prisma:
- * Se DATABASE_URL não estiver definida (ex.: Vercel usando JSON local),
- * nunca instancia o PrismaClient nem quebra o carregamento da Serverless Function.
+ * Inicialização lazy, cacheada (inclusive em produção/Vercel) e segura do Prisma.
+ * Evita criar múltiplas instâncias ou travar funções serverless quando o banco não está acessível.
  */
 export function getPrismaClient(): PrismaClientType | null {
-  if (!process.env.DATABASE_URL || !process.env.DATABASE_URL.trim()) {
+  if (globalForPrisma.prismaDisabled) {
+    return null;
+  }
+
+  const dbUrl = process.env.DATABASE_URL?.trim();
+  if (!dbUrl) {
+    return null;
+  }
+
+  // Evita timeout no host Supabase antigo já desativado (tenant/user not found)
+  if (dbUrl.includes('wzhypshocmphorxioyhb')) {
+    globalForPrisma.prismaDisabled = true;
     return null;
   }
 
@@ -22,15 +33,27 @@ export function getPrismaClient(): PrismaClientType | null {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { PrismaClient } = require('@prisma/client');
     const client: PrismaClientType = new PrismaClient({
-      log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error']
+      log: ['error']
     });
-    if (process.env.NODE_ENV !== 'production') {
-      globalForPrisma.prisma = client;
-    }
+    globalForPrisma.prisma = client;
     return client;
   } catch (err) {
     console.warn('PrismaClient indisponível neste ambiente, usando armazenamento JSON:', err);
     globalForPrisma.prisma = null;
+    globalForPrisma.prismaDisabled = true;
     return null;
+  }
+}
+
+export async function disablePrismaClient(): Promise<void> {
+  globalForPrisma.prismaDisabled = true;
+  const current = globalForPrisma.prisma;
+  globalForPrisma.prisma = null;
+  if (current) {
+    try {
+      await current.$disconnect();
+    } catch {
+      // ignora erro ao desconectar cliente com falha
+    }
   }
 }
