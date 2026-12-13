@@ -503,9 +503,9 @@ export default function ScheduleGrid({
                             className={`w-7 h-7 mx-auto flex items-center justify-center rounded-md text-xs font-mono font-semibold border transition-all duration-150 hover:scale-105 active:scale-95 shadow-sm relative shift-badge shift-badge-${status} ${badgeInfo.bgClass} ${badgeInfo.textClass}`}
                           >
                             {badgeInfo.code}
-                            {shift?.notes && (
+                            {shift?.notes && !shift.notes.startsWith('Turno:') && !shift.notes.includes('Loja Fechada') && (
                               <span
-                                className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#E31B23] border border-[#050608]"
+                                className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#1683FF] border border-[#050608]"
                                 title={`Observação: ${shift.notes}`}
                               />
                             )}

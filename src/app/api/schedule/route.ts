@@ -19,11 +19,20 @@ export async function GET(request: NextRequest) {
     const departmentId = searchParams.get('departmentId') || undefined;
 
     const allStoreEmployees = await getEmployees(storeId);
+    const allStoreShifts = await getShiftsForMonth(year, month, storeId);
     const employees = departmentId
       ? allStoreEmployees.filter((e) => e.departmentId === departmentId)
       : allStoreEmployees;
-    const shifts = await getShiftsForMonth(year, month, storeId, departmentId);
-    const complianceReport = validateCLTCompliance(employees, shifts);
+    const empIdsSet = new Set(employees.map((e) => e.id));
+    const shifts = departmentId
+      ? allStoreShifts.filter((s) => empIdsSet.has(s.employeeId))
+      : allStoreShifts;
+
+    // Quando filtrado por um único setor/time (ex.: VM ou Estoque), valida CLT individual dos colaboradores
+    // do time sem acusar falso-positivo de "loja fechada" (pois a abertura diária é garantida pela loja toda).
+    const complianceReport = validateCLTCompliance(employees, shifts, {
+      checkStoreCoverage: !departmentId
+    });
 
     const res = NextResponse.json({
       year,
@@ -85,7 +94,9 @@ export async function POST(request: NextRequest) {
     if (year && month) {
       const employees = await getEmployees(authorizedStoreId, departmentId);
       const shifts = await getShiftsForMonth(year, month, authorizedStoreId, departmentId);
-      complianceReport = validateCLTCompliance(employees, shifts);
+      complianceReport = validateCLTCompliance(employees, shifts, {
+        checkStoreCoverage: !departmentId
+      });
     }
 
     return NextResponse.json({

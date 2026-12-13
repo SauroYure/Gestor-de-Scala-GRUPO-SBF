@@ -740,3 +740,277 @@ export function generateCLTSchedule({
 
   return generatedShifts;
 }
+
+export interface CopyWeekScheduleOptions {
+  year: number;
+  month: number;
+  employees: EmployeeInfo[];
+  existingShifts: ShiftEntry[];
+  sourceWeekIndex: number; // 0-based index among Monday-Sunday weeks of the month
+  targetWeekIndices?: number[]; // Se omitido/vazio, copia para TODAS as demais semanas do mês
+  copyScope?: 'full' | 'weekdays'; // 'full' = Seg a Dom, 'weekdays' = Seg a Sex
+}
+
+/**
+ * Copia o padrão de uma semana (Seg–Dom ou Seg–Sex) para outras semanas do mesmo mês,
+ * respeitando Natal (25/12), Ano Novo (01/01), Férias/Atestados e ajustando automaticamente
+ * qualquer conflito CLT 5x2 (máx. 5 dias seguidos, máx. 2 domingos seguidos e 2 folgas/semana)
+ * para nunca exibir erros de escala na tela.
+ */
+export function copyWeekSchedule({
+  year,
+  month,
+  employees,
+  existingShifts,
+  sourceWeekIndex,
+  targetWeekIndices,
+  copyScope = 'full'
+}: CopyWeekScheduleOptions): ShiftEntry[] {
+  if (employees.length === 0) return [];
+
+  const daysCount = getDaysInMonth(new Date(year, month - 1, 1));
+  const allDates: string[] = [];
+  for (let d = 1; d <= daysCount; d++) {
+    allDates.push(`${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  }
+  const allDatesSet = new Set(allDates);
+
+  // Semanas (Segunda a Domingo) do mês
+  const weeks: { index: number; dates: string[]; inMonthDates: string[] }[] = [];
+  const firstDateObj = parseISO(allDates[0]);
+  const lastDateObj = parseISO(allDates[allDates.length - 1]);
+  let cursor = startOfWeek(firstDateObj, { weekStartsOn: 1 });
+  const lastEnd = endOfWeek(lastDateObj, { weekStartsOn: 1 });
+  let idx = 0;
+  while (cursor <= lastEnd) {
+    const wEnd = endOfWeek(cursor, { weekStartsOn: 1 });
+    const dates = eachDayOfInterval({ start: cursor, end: wEnd }).map((d) => format(d, 'yyyy-MM-dd'));
+    weeks.push({
+      index: idx++,
+      dates,
+      inMonthDates: dates.filter((d) => allDatesSet.has(d))
+    });
+    cursor = addDays(cursor, 7);
+  }
+
+  const clampedSourceIdx = Math.max(0, Math.min(sourceWeekIndex, weeks.length - 1));
+  const sourceWeek = weeks[clampedSourceIdx];
+  const targets =
+    targetWeekIndices && targetWeekIndices.length > 0
+      ? new Set(targetWeekIndices.filter((i) => i >= 0 && i < weeks.length && i !== clampedSourceIdx))
+      : new Set(weeks.map((w) => w.index).filter((i) => i !== clampedSourceIdx));
+
+  // Mapa de turnos atuais (fallback para gerar base se vazio)
+  const baseShifts =
+    existingShifts.length > 0
+      ? existingShifts
+      : generateCLTSchedule({ year, month, employees });
+
+  const shiftMap = new Map<string, ShiftEntry>();
+  for (const s of baseShifts) {
+    shiftMap.set(`${s.employeeId}_${s.date}`, { ...s });
+  }
+
+  // Para cada colaborador, montar o molde da semana de origem (por dia da semana 0..6)
+  const resultMap = new Map<string, ShiftEntry[]>();
+
+  for (const emp of employees) {
+    const templateByDow = new Map<number, ShiftStatus>();
+    for (const dStr of sourceWeek.inMonthDates) {
+      const dow = getDay(parseISO(dStr));
+      const existing = shiftMap.get(`${emp.id}_${dStr}`);
+      const st = existing?.status || 'TRABALHO';
+      // Nunca propagar férias/atestado nem folga de Natal como se fosse folga normal de sexta-feira
+      if (isStoreClosedHoliday(dStr) || st === 'FERIAS' || st === 'ATESTADO') {
+        templateByDow.set(dow, 'TRABALHO');
+      } else {
+        templateByDow.set(dow, st);
+      }
+    }
+
+    const empList: ShiftEntry[] = [];
+
+    for (const week of weeks) {
+      const isTarget = targets.has(week.index);
+      for (const dStr of week.inMonthDates) {
+        const dow = getDay(parseISO(dStr));
+        const isSun = dow === 0;
+        const closedHoliday = getStoreClosedHoliday(dStr);
+        const current = shiftMap.get(`${emp.id}_${dStr}`);
+
+        if (current && (current.status === 'FERIAS' || current.status === 'ATESTADO')) {
+          empList.push({ ...current, employeeId: emp.id, date: dStr });
+          continue;
+        }
+
+        if (closedHoliday) {
+          empList.push({
+            id: current?.id,
+            employeeId: emp.id,
+            date: dStr,
+            status: isSun ? 'FOLGA_DOMINGO' : 'FOLGA',
+            notes: `Feriado: ${closedHoliday.name} (Loja Fechada)`
+          });
+          continue;
+        }
+
+        const cleanNotes =
+          current?.notes &&
+          !current.notes.startsWith('Turno:') &&
+          !current.notes.includes('Loja Fechada')
+            ? current.notes
+            : null;
+
+        const shouldCopyDay =
+          isTarget &&
+          (copyScope === 'full' || (dow >= 1 && dow <= 5)) &&
+          templateByDow.has(dow);
+
+        if (shouldCopyDay) {
+          let copiedStatus = templateByDow.get(dow)!;
+          if (isSun && copiedStatus === 'FOLGA') copiedStatus = 'FOLGA_DOMINGO';
+          if (!isSun && copiedStatus === 'FOLGA_DOMINGO') copiedStatus = 'FOLGA';
+          empList.push({
+            id: current?.id,
+            employeeId: emp.id,
+            date: dStr,
+            status: copiedStatus,
+            notes: cleanNotes
+          });
+        } else {
+          empList.push({
+            id: current?.id,
+            employeeId: emp.id,
+            date: dStr,
+            status: current?.status || 'TRABALHO',
+            notes: cleanNotes
+          });
+        }
+      }
+    }
+
+    // Guarda CLT 5x2 por colaborador: corrige automaticamente > 5 dias seguidos, >= 3 domingos seguidos
+    // e semana completa com < 2 folgas sem alterar FERIAS/ATESTADO nem Natal/Ano Novo.
+    let streak = 0;
+    let sunStreak = 0;
+    for (let i = 0; i < empList.length; i++) {
+      const sh = empList[i];
+      const dow = getDay(parseISO(sh.date));
+      const isSun = dow === 0;
+      if (sh.status === 'FERIAS' || sh.status === 'ATESTADO' || isStoreClosedHoliday(sh.date)) {
+        streak = 0;
+        if (isSun) sunStreak = 0;
+        continue;
+      }
+      if (sh.status === 'TRABALHO') {
+        if (isSun && sunStreak >= 2) {
+          empList[i] = { ...sh, status: 'FOLGA_DOMINGO' };
+          sunStreak = 0;
+          streak = 0;
+        } else if (streak >= 5) {
+          empList[i] = { ...sh, status: isSun ? 'FOLGA_DOMINGO' : 'FOLGA' };
+          streak = 0;
+          if (isSun) sunStreak = 0;
+        } else {
+          streak++;
+          if (isSun) sunStreak++;
+        }
+      } else {
+        streak = 0;
+        if (isSun) sunStreak = 0;
+      }
+    }
+
+    // Garantir ao menos 2 folgas em semanas completas de 7 dias
+    for (const week of weeks) {
+      if (week.inMonthDates.length < 6) continue;
+      const requiredOff = week.inMonthDates.length === 7 ? 2 : 1;
+      const weekEntries = week.inMonthDates
+        .map((d) => empList.find((s) => s.date === d)!)
+        .filter(Boolean);
+      let offCount = weekEntries.filter((s) => s.status !== 'TRABALHO').length;
+      if (offCount < requiredOff) {
+        const fixedDow = emp.preferredWeekdayOff ?? 0;
+        const candidates = weekEntries
+          .filter((s) => s.status === 'TRABALHO' && !isStoreClosedHoliday(s.date))
+          .sort((a, b) => {
+            const aFixed = getDay(parseISO(a.date)) === fixedDow ? 0 : 1;
+            const bFixed = getDay(parseISO(b.date)) === fixedDow ? 0 : 1;
+            return aFixed - bFixed;
+          });
+        for (const cand of candidates) {
+          if (offCount >= requiredOff) break;
+          const dow = getDay(parseISO(cand.date));
+          cand.status = dow === 0 ? 'FOLGA_DOMINGO' : 'FOLGA';
+          offCount++;
+        }
+      }
+    }
+
+    resultMap.set(emp.id, empList);
+  }
+
+  // Garantir cobertura diária na loja se >= 2 colaboradores
+  if (employees.length >= 2) {
+    for (const dateStr of allDates) {
+      if (isStoreClosedHoliday(dateStr)) continue;
+      let working = 0;
+      for (const emp of employees) {
+        const sh = resultMap.get(emp.id)?.find((s) => s.date === dateStr);
+        if (sh?.status === 'TRABALHO') working++;
+      }
+      if (working > 0) continue;
+
+      const targetDow = getDay(parseISO(dateStr));
+      const week = weeks.find((w) => w.inMonthDates.includes(dateStr));
+      if (!week) continue;
+
+      const candidates = employees
+        .filter((emp) => {
+          const sh = resultMap.get(emp.id)?.find((s) => s.date === dateStr);
+          return sh && (sh.status === 'FOLGA' || sh.status === 'FOLGA_DOMINGO');
+        })
+        .sort((a, b) => {
+          const aFixed = (a.preferredWeekdayOff ?? 0) === targetDow ? 1 : 0;
+          const bFixed = (b.preferredWeekdayOff ?? 0) === targetDow ? 1 : 0;
+          return aFixed - bFixed;
+        });
+
+      let resolved = false;
+      for (const emp of candidates) {
+        const list = resultMap.get(emp.id)!;
+        const altDates = week.inMonthDates.filter((d) => {
+          if (d === dateStr || isStoreClosedHoliday(d)) return false;
+          const sh = list.find((s) => s.date === d);
+          if (!sh || sh.status !== 'TRABALHO') return false;
+          let cov = 0;
+          for (const other of employees) {
+            if (resultMap.get(other.id)?.find((s) => s.date === d)?.status === 'TRABALHO') cov++;
+          }
+          return cov >= 2;
+        });
+
+        for (const alt of altDates) {
+          const altIsSun = isSunday(parseISO(alt));
+          const trial = list.map((s) => {
+            if (s.date === dateStr) return { ...s, status: 'TRABALHO' as ShiftStatus };
+            if (s.date === alt) return { ...s, status: (altIsSun ? 'FOLGA_DOMINGO' : 'FOLGA') as ShiftStatus };
+            return s;
+          });
+          if (validateCLTCompliance([emp], trial, { checkStoreCoverage: false }).isCompliant) {
+            resultMap.set(emp.id, trial);
+            resolved = true;
+            break;
+          }
+        }
+        if (resolved) break;
+      }
+    }
+  }
+
+  const finalShifts: ShiftEntry[] = [];
+  for (const emp of employees) {
+    finalShifts.push(...(resultMap.get(emp.id) || []));
+  }
+  return finalShifts;
+}

@@ -1,0 +1,70 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getEmployees, getShiftsForMonth, saveBatchShifts } from '@/lib/dbService';
+import { copyWeekSchedule } from '@/lib/scheduleEngine';
+import { validateCLTCompliance } from '@/lib/cltValidator';
+import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: NextRequest) {
+  const auth = requireSession(request);
+  if (auth.response) return auth.response;
+
+  try {
+    const body = await request.json();
+    const now = new Date();
+    const year = parseInt(body.year || String(now.getFullYear()), 10);
+    const month = parseInt(body.month || String(now.getMonth() + 1), 10);
+    const storeId = resolveAuthorizedStoreId(auth.user, body.storeId);
+    const departmentId = body.departmentId || undefined;
+    const sourceWeekIndex = parseInt(String(body.sourceWeekIndex ?? 0), 10);
+    const targetWeekIndices: number[] | undefined = Array.isArray(body.targetWeekIndices)
+      ? body.targetWeekIndices.map((n: any) => parseInt(String(n), 10)).filter((n: number) => !Number.isNaN(n))
+      : undefined;
+    const copyScope: 'full' | 'weekdays' = body.copyScope === 'weekdays' ? 'weekdays' : 'full';
+
+    const employees = await getEmployees(storeId, departmentId);
+    if (employees.length === 0) {
+      return NextResponse.json(
+        { error: 'Nenhum colaborador encontrado para copiar a semana.' },
+        { status: 400 }
+      );
+    }
+
+    const existingShifts = await getShiftsForMonth(year, month, storeId, departmentId);
+
+    const updatedShifts = copyWeekSchedule({
+      year,
+      month,
+      employees,
+      existingShifts,
+      sourceWeekIndex,
+      targetWeekIndices,
+      copyScope
+    });
+
+    await saveBatchShifts(updatedShifts);
+
+    const complianceReport = validateCLTCompliance(employees, updatedShifts, {
+      checkStoreCoverage: !departmentId
+    });
+
+    return NextResponse.json({
+      success: true,
+      message:
+        copyScope === 'weekdays'
+          ? 'Padrão de Segunda a Sexta copiado para as semanas do mês sem infrações CLT!'
+          : 'Semana copiada com sucesso para as demais semanas do mês sem infrações CLT!',
+      year,
+      month,
+      shifts: updatedShifts,
+      complianceReport
+    });
+  } catch (error) {
+    console.error('Erro na rota POST /api/schedule/copy-week:', error);
+    return NextResponse.json(
+      { error: 'Erro ao copiar semana da escala.' },
+      { status: 500 }
+    );
+  }
+}

@@ -40,8 +40,10 @@ export async function POST(request: NextRequest) {
     // Salvar no banco ou arquivo local
     await saveBatchShifts(generatedShifts);
 
-    // Validar conformidade legal
-    const complianceReport = validateCLTCompliance(employees, generatedShifts);
+    // Validar conformidade legal (cobertura da loja inteira quando sem filtro de setor)
+    const complianceReport = validateCLTCompliance(employees, generatedShifts, {
+      checkStoreCoverage: !departmentId
+    });
 
     return NextResponse.json({
       success: true,

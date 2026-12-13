@@ -16,6 +16,7 @@ import StoreSelectorModal from '@/components/StoreSelectorModal';
 import LoginScreen from '@/components/LoginScreen';
 import AccessManagerModal from '@/components/AccessManagerModal';
 import TeamManagerModal from '@/components/TeamManagerModal';
+import CopyWeekModal from '@/components/CopyWeekModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
@@ -39,7 +40,8 @@ import {
   LogOut,
   Lock,
   UserCheck,
-  Settings2
+  Settings2,
+  Copy
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -61,6 +63,7 @@ export default function HomePage() {
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
+  const [isCopyWeekModalOpen, setIsCopyWeekModalOpen] = useState(false);
 
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
 
@@ -960,6 +963,18 @@ export default function HomePage() {
               + Colaborador
             </button>
 
+            {/* BOTÃO COPIAR SEMANA */}
+            <button
+              type="button"
+              onClick={() => setIsCopyWeekModalOpen(true)}
+              disabled={isGenerating || isLoading || employees.length === 0}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#F5F7FA] bg-[#11161D] hover:bg-[#151C26] border border-[#252B35] hover:border-[#1683FF]/60 rounded-xl transition disabled:opacity-50"
+              title="Copiar o padrão de uma semana (Seg–Sex ou Seg–Dom) para as demais semanas do mês sem erros CLT"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#1683FF]" />
+              <span>Copiar Semana</span>
+            </button>
+
             {/* BOTÃO PRINCIPAL: GERAR ESCALA */}
             <button
               type="button"
@@ -1225,6 +1240,23 @@ export default function HomePage() {
           }}
         />
       )}
+
+      {/* MODAL COPIAR SEMANA (SEG–SEX OU SEG–DOM SEM ERROS CLT) */}
+      <CopyWeekModal
+        isOpen={isCopyWeekModalOpen}
+        onClose={() => setIsCopyWeekModalOpen(false)}
+        year={selectedYear}
+        month={selectedMonth}
+        storeId={selectedStoreId}
+        departmentId={selectedDeptId || undefined}
+        departmentName={activeDepartment?.name}
+        onCopied={(newShifts, newReport, msg) => {
+          setShifts(newShifts);
+          if (newReport) setComplianceReport(newReport);
+          setFeedbackMessage({ type: 'success', text: msg });
+          setTimeout(() => setFeedbackMessage(null), 4000);
+        }}
+      />
 
       {/* MODAL GERENCIADOR DE ACESSOS (EXCLUSIVO PROGRAMADOR) */}
       {isSuperAdmin && (
