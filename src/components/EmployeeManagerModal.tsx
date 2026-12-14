@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { EmployeeInfo, DepartmentInfo, StoreInfo, ScheduleRegime } from '@/lib/types';
+import { EmployeeInfo, DepartmentInfo, StoreInfo, ScheduleRegime, ShiftEntry } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
 import {
   UserPlus,
@@ -23,6 +23,8 @@ import {
 interface EmployeeManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  year?: number;
+  month?: number;
   stores?: StoreInfo[];
   defaultStoreId?: string;
   defaultDepartmentId?: string;
@@ -31,6 +33,8 @@ interface EmployeeManagerModalProps {
   employees: EmployeeInfo[];
   employeeToEdit?: EmployeeInfo | null;
   onEmployeeAddedOrRemoved: () => Promise<void>;
+  onEmployeeSaved?: (employee: EmployeeInfo, updatedShifts?: ShiftEntry[]) => void;
+  onEmployeeDeleted?: (employeeId: string) => void;
 }
 
 const WEEKDAY_OPTIONS = [
@@ -91,6 +95,8 @@ const SHIFT_PRESETS = [
 export default function EmployeeManagerModal({
   isOpen,
   onClose,
+  year,
+  month,
   stores = [],
   defaultStoreId,
   defaultDepartmentId,
@@ -98,7 +104,9 @@ export default function EmployeeManagerModal({
   departments = [],
   employees,
   employeeToEdit,
-  onEmployeeAddedOrRemoved
+  onEmployeeAddedOrRemoved,
+  onEmployeeSaved,
+  onEmployeeDeleted
 }: EmployeeManagerModalProps) {
   const [activeTab, setActiveTab] = useState<'form' | 'list'>('form');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -114,6 +122,7 @@ export default function EmployeeManagerModal({
   const [exitTime, setExitTime] = useState('17:48');
   const [preferredWeekdayOff, setPreferredWeekdayOff] = useState(0);
   const [secondPreferredWeekdayOff, setSecondPreferredWeekdayOff] = useState<number | null>(null);
+  const [offDaysTouched, setOffDaysTouched] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -140,6 +149,7 @@ export default function EmployeeManagerModal({
           : null;
       setPreferredWeekdayOff(off1);
       setSecondPreferredWeekdayOff(off2);
+      setOffDaysTouched(false);
       setActiveTab('form');
       setErrorMessage(null);
       setSuccessMessage(null);
@@ -162,6 +172,7 @@ export default function EmployeeManagerModal({
     setExitTime(deptObj?.defaultExitTime || '17:48');
     setPreferredWeekdayOff(0);
     setSecondPreferredWeekdayOff(null);
+    setOffDaysTouched(false);
     setErrorMessage(null);
     setSuccessMessage(null);
   };
@@ -185,6 +196,7 @@ export default function EmployeeManagerModal({
         : null;
     setPreferredWeekdayOff(off1);
     setSecondPreferredWeekdayOff(off2);
+    setOffDaysTouched(false);
     setActiveTab('form');
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -221,14 +233,27 @@ export default function EmployeeManagerModal({
             breakTime: breakTime.trim() || '12:00 - 13:00',
             exitTime: exitTime.trim() || '17:48',
             preferredWeekdayOff,
-            secondPreferredWeekdayOff
+            secondPreferredWeekdayOff,
+            year,
+            month,
+            applyToSchedule: offDaysTouched
           })
         });
 
         const data = await res.json();
         if (res.ok) {
-          setSuccessMessage(`Colaborador "${data.employee.name}" atualizado com sucesso no regime 5x2!`);
-          await onEmployeeAddedOrRemoved();
+          const scheduleUpdated = Array.isArray(data.updatedShifts) && data.updatedShifts.length > 0;
+          setSuccessMessage(
+            scheduleUpdated
+              ? `Colaborador "${data.employee.name}" atualizado e escala do mês atualizada automaticamente!`
+              : `Colaborador "${data.employee.name}" atualizado com sucesso no regime 5x2!`
+          );
+          setOffDaysTouched(false);
+          if (onEmployeeSaved && data.employee) {
+            onEmployeeSaved(data.employee, data.updatedShifts);
+          } else {
+            await onEmployeeAddedOrRemoved();
+          }
         } else {
           setErrorMessage(data.error || 'Erro ao atualizar colaborador.');
         }
@@ -248,15 +273,21 @@ export default function EmployeeManagerModal({
             breakTime: breakTime.trim() || '12:00 - 13:00',
             exitTime: exitTime.trim() || '17:48',
             preferredWeekdayOff,
-            secondPreferredWeekdayOff
+            secondPreferredWeekdayOff,
+            year,
+            month
           })
         });
 
         const data = await res.json();
         if (res.ok) {
-          setSuccessMessage(`Colaborador "${data.employee.name}" cadastrado com sucesso!`);
+          setSuccessMessage(`Colaborador "${data.employee.name}" cadastrado e escala 5x2 gerada automaticamente!`);
           resetForm();
-          await onEmployeeAddedOrRemoved();
+          if (onEmployeeSaved && data.employee) {
+            onEmployeeSaved(data.employee, data.updatedShifts);
+          } else {
+            await onEmployeeAddedOrRemoved();
+          }
         } else {
           setErrorMessage(data.error || 'Erro ao cadastrar colaborador.');
         }
@@ -278,7 +309,11 @@ export default function EmployeeManagerModal({
       });
       if (res.ok) {
         if (editingId === id) resetForm();
-        await onEmployeeAddedOrRemoved();
+        if (onEmployeeDeleted) {
+          onEmployeeDeleted(id);
+        } else {
+          await onEmployeeAddedOrRemoved();
+        }
       } else {
         alert('Erro ao excluir colaborador.');
       }
@@ -660,6 +695,7 @@ export default function EmployeeManagerModal({
                       key={opt.value}
                       onClick={() => {
                         setPreferredWeekdayOff(opt.value);
+                        setOffDaysTouched(true);
                         if (secondPreferredWeekdayOff === opt.value) {
                           setSecondPreferredWeekdayOff(null);
                         }
@@ -692,7 +728,10 @@ export default function EmployeeManagerModal({
               {/* OPÇÃO PADRÃO: EMPRESA ESCOLHE AUTOMATICAMENTE CONFORME COBERTURA */}
               <button
                 type="button"
-                onClick={() => setSecondPreferredWeekdayOff(null)}
+                onClick={() => {
+                  setSecondPreferredWeekdayOff(null);
+                  setOffDaysTouched(true);
+                }}
                 className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold border transition duration-150 flex items-center justify-between ${
                   secondPreferredWeekdayOff === null
                     ? 'border-[#00C781] bg-[#00C781]/15 text-[#00C781]'
@@ -721,7 +760,10 @@ export default function EmployeeManagerModal({
                         type="button"
                         key={opt.value}
                         disabled={isSameAsFirst}
-                        onClick={() => setSecondPreferredWeekdayOff(opt.value)}
+                        onClick={() => {
+                          setSecondPreferredWeekdayOff(opt.value);
+                          setOffDaysTouched(true);
+                        }}
                         className={`py-2 px-1.5 rounded-xl text-xs font-medium border transition duration-150 text-center ${
                           isSameAsFirst
                             ? 'opacity-30 cursor-not-allowed border-[#252B35] bg-[#0D1117] text-[#9CA3AF]'

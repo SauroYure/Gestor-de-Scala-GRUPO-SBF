@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getEmployees, createEmployee, deleteEmployee, updateEmployee } from '@/lib/dbService';
+import {
+  getEmployees,
+  createEmployee,
+  deleteEmployee,
+  updateEmployee,
+  getShiftsForMonth,
+  saveBatchShifts
+} from '@/lib/dbService';
+import { generateCLTSchedule } from '@/lib/scheduleEngine';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
 import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
@@ -39,7 +47,9 @@ export async function POST(request: NextRequest) {
       breakTime,
       exitTime,
       preferredWeekdayOff,
-      secondPreferredWeekdayOff
+      secondPreferredWeekdayOff,
+      year,
+      month
     } = body;
 
     if (!name || !matricula) {
@@ -74,9 +84,27 @@ export async function POST(request: NextRequest) {
       secondPreferredWeekdayOff: pref2
     });
 
-    await syncCloudAfterWrite({ syncCore: true });
+    // Gerar automaticamente a escala 5x2 do mês atual para o novo colaborador
+    const now = new Date();
+    const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
+    const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
+    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+    await ensureCloudHydrated({ targetMonth: monthKey, force: true });
 
-    return NextResponse.json({ success: true, employee });
+    const employeeShifts = generateCLTSchedule({
+      year: targetYear,
+      month: targetMonth,
+      employees: [employee],
+      existingShifts: []
+    });
+    await saveBatchShifts(employeeShifts);
+    await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey] });
+
+    return NextResponse.json({
+      success: true,
+      employee,
+      updatedShifts: employeeShifts
+    });
   } catch (error) {
     console.error('Erro na rota POST /api/employees:', error);
     return NextResponse.json({ error: 'Erro ao criar colaborador' }, { status: 500 });
@@ -136,7 +164,10 @@ export async function PUT(request: NextRequest) {
       breakTime,
       exitTime,
       preferredWeekdayOff,
-      secondPreferredWeekdayOff
+      secondPreferredWeekdayOff,
+      year,
+      month,
+      applyToSchedule
     } = body;
 
     if (!id) {
@@ -146,15 +177,16 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    if (auth.user.role !== 'SUPER_ADMIN') {
-      const storeEmployees = await getEmployees(auth.user.storeId || undefined);
-      const belongsToStore = storeEmployees.some((e) => e.id === String(id));
-      if (!belongsToStore) {
-        return NextResponse.json(
-          { error: 'Você só pode editar colaboradores da sua própria loja.' },
-          { status: 403 }
-        );
-      }
+    const storeEmployeesForCheck = await getEmployees(
+      auth.user.role === 'SUPER_ADMIN' ? undefined : auth.user.storeId || undefined
+    );
+    const previousEmp = storeEmployeesForCheck.find((e) => e.id === String(id));
+
+    if (auth.user.role !== 'SUPER_ADMIN' && !previousEmp) {
+      return NextResponse.json(
+        { error: 'Você só pode editar colaboradores da sua própria loja.' },
+        { status: 403 }
+      );
     }
 
     const authorizedStoreId =
@@ -193,9 +225,46 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    await syncCloudAfterWrite({ syncCore: true });
+    const offDaysChanged =
+      !previousEmp ||
+      (updated.preferredWeekdayOff ?? 0) !== (previousEmp.preferredWeekdayOff ?? 0) ||
+      (updated.secondPreferredWeekdayOff ?? null) !== (previousEmp.secondPreferredWeekdayOff ?? null);
 
-    return NextResponse.json({ success: true, employee: updated });
+    let updatedShifts = undefined;
+    const now = new Date();
+    const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
+    const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
+    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+
+    if (offDaysChanged || Boolean(applyToSchedule)) {
+      await ensureCloudHydrated({ targetMonth: monthKey, force: true });
+      const existingMonthShifts = await getShiftsForMonth(
+        targetYear,
+        targetMonth,
+        updated.storeId
+      );
+      const empExistingLeaves = existingMonthShifts.filter(
+        (s) =>
+          s.employeeId === updated.id &&
+          (s.status === 'FERIAS' || s.status === 'ATESTADO')
+      );
+      updatedShifts = generateCLTSchedule({
+        year: targetYear,
+        month: targetMonth,
+        employees: [updated],
+        existingShifts: empExistingLeaves
+      });
+      await saveBatchShifts(updatedShifts);
+      await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey] });
+    } else {
+      await syncCloudAfterWrite({ syncCore: true });
+    }
+
+    return NextResponse.json({
+      success: true,
+      employee: updated,
+      updatedShifts
+    });
   } catch (error) {
     console.error('Erro na rota PUT /api/employees:', error);
     return NextResponse.json({ error: 'Erro ao atualizar colaborador' }, { status: 500 });

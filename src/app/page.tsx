@@ -22,7 +22,11 @@ import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
   saveLocalShiftOverride,
   saveLocalBatchShifts,
-  mergeShiftsWithLocalOverrides
+  mergeShiftsWithLocalOverrides,
+  replaceLocalEmployeeShifts,
+  saveLocalEmployeeOverride,
+  markLocalEmployeeDeleted,
+  mergeEmployeesWithLocalOverrides
 } from '@/lib/localShiftStore';
 import {
   Calendar,
@@ -259,20 +263,31 @@ export default function HomePage() {
       }
       if (scheduleRes.ok) {
         const data = await scheduleRes.json();
-        const emps: EmployeeInfo[] = data.employees || [];
+        const serverEmps: EmployeeInfo[] = data.employees || [];
+        const serverAllEmps: EmployeeInfo[] = data.allStoreEmployees || serverEmps;
+        const resolvedAllEmps = data.cloudPersistent
+          ? serverAllEmps
+          : mergeEmployeesWithLocalOverrides(selectedStoreId, serverAllEmps);
+        const resolvedEmps = data.cloudPersistent
+          ? serverEmps
+          : mergeEmployeesWithLocalOverrides(
+              selectedStoreId,
+              serverAllEmps,
+              selectedDeptId || undefined
+            );
         const serverShifts: ShiftEntry[] = data.shifts || [];
-        const allowedEmpIds = new Set(emps.map((e) => e.id));
+        const allowedEmpIds = new Set(resolvedEmps.map((e) => e.id));
         const resolvedShifts = data.cloudPersistent
           ? serverShifts
           : mergeShiftsWithLocalOverrides(
-              selectedStoreId,
-              selectedYear,
-              selectedMonth,
-              serverShifts,
-              allowedEmpIds
-            );
-        setEmployees(emps);
-        setAllStoreEmployees(data.allStoreEmployees || emps);
+            selectedStoreId,
+            selectedYear,
+            selectedMonth,
+            serverShifts,
+            allowedEmpIds
+          );
+        setEmployees(resolvedEmps);
+        setAllStoreEmployees(resolvedAllEmps);
         setShifts(resolvedShifts);
         setComplianceReport(data.complianceReport || null);
       } else {
@@ -893,8 +908,8 @@ export default function HomePage() {
       {feedbackMessage && (
         <div
           className={`p-3.5 rounded-xl text-xs sm:text-sm font-medium border flex items-center justify-between transition-all no-print ${feedbackMessage.type === 'success'
-              ? 'bg-[#00C781]/10 text-[#00C781] border-[#00C781]/30'
-              : 'bg-[#E31B23]/10 text-[#FF5252] border-[#E31B23]/30'
+            ? 'bg-[#00C781]/10 text-[#00C781] border-[#00C781]/30'
+            : 'bg-[#E31B23]/10 text-[#FF5252] border-[#E31B23]/30'
             }`}
         >
           <span>{feedbackMessage.text}</span>
@@ -1074,8 +1089,8 @@ export default function HomePage() {
                 type="button"
                 onClick={() => setSelectedDeptId('')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 flex-shrink-0 border ${selectedDeptId === ''
-                    ? 'bg-[#E31B23] text-white border-[#E31B23] shadow-sm'
-                    : 'bg-[#0D1117] text-[#9CA3AF] hover:text-[#F5F7FA] border-[#252B35] hover:border-[#3E4756]'
+                  ? 'bg-[#E31B23] text-white border-[#E31B23] shadow-sm'
+                  : 'bg-[#0D1117] text-[#9CA3AF] hover:text-[#F5F7FA] border-[#252B35] hover:border-[#3E4756]'
                   }`}
               >
                 Todos os Times
@@ -1093,12 +1108,12 @@ export default function HomePage() {
                     type="button"
                     onClick={() => setSelectedDeptId(dept.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 flex-shrink-0 border ${isSelected
-                        ? isCalcados
-                          ? 'bg-[#FFC400] text-[#050608] border-[#FFC400] shadow-sm'
-                          : 'bg-[#E31B23] text-white border-[#E31B23] shadow-sm'
-                        : isCalcados
-                          ? 'bg-[#FFC400]/10 text-[#FFC400] hover:bg-[#FFC400]/20 border-[#FFC400]/40'
-                          : 'bg-[#0D1117] text-[#9CA3AF] hover:text-[#F5F7FA] border-[#252B35] hover:border-[#3E4756]'
+                      ? isCalcados
+                        ? 'bg-[#FFC400] text-[#050608] border-[#FFC400] shadow-sm'
+                        : 'bg-[#E31B23] text-white border-[#E31B23] shadow-sm'
+                      : isCalcados
+                        ? 'bg-[#FFC400]/10 text-[#FFC400] hover:bg-[#FFC400]/20 border-[#FFC400]/40'
+                        : 'bg-[#0D1117] text-[#9CA3AF] hover:text-[#F5F7FA] border-[#252B35] hover:border-[#3E4756]'
                       }`}
                   >
                     <span>{dept.name}</span>
@@ -1236,6 +1251,8 @@ export default function HomePage() {
           setIsEmployeeModalOpen(false);
           setEmployeeToEdit(null);
         }}
+        year={selectedYear}
+        month={selectedMonth}
         stores={stores}
         defaultStoreId={selectedStoreId}
         defaultDepartmentId={selectedDeptId || undefined}
@@ -1244,6 +1261,59 @@ export default function HomePage() {
         employees={employees}
         employeeToEdit={employeeToEdit}
         onEmployeeAddedOrRemoved={loadScheduleData}
+        onEmployeeSaved={(savedEmp, updatedShifts) => {
+          const targetStore = savedEmp.storeId || selectedStoreId;
+          if (targetStore) {
+            saveLocalEmployeeOverride(targetStore, savedEmp);
+          }
+
+          setAllStoreEmployees((prev) => {
+            const exists = prev.some((e) => e.id === savedEmp.id);
+            if (exists) {
+              return prev.map((e) => (e.id === savedEmp.id ? savedEmp : e));
+            }
+            return [...prev, savedEmp];
+          });
+
+          setEmployees((prev) => {
+            const belongsToActiveFilter = !selectedDeptId || savedEmp.departmentId === selectedDeptId;
+            const exists = prev.some((e) => e.id === savedEmp.id);
+            if (!belongsToActiveFilter) {
+              return prev.filter((e) => e.id !== savedEmp.id);
+            }
+            if (exists) {
+              return prev.map((e) => (e.id === savedEmp.id ? savedEmp : e));
+            }
+            return [...prev, savedEmp];
+          });
+
+          if (Array.isArray(updatedShifts) && updatedShifts.length > 0) {
+            if (targetStore) {
+              replaceLocalEmployeeShifts(targetStore, selectedYear, selectedMonth, savedEmp.id, updatedShifts);
+            }
+            setShifts((prev) => [
+              ...prev.filter((s) => s.employeeId !== savedEmp.id),
+              ...updatedShifts
+            ]);
+          }
+
+          setFeedbackMessage({
+            type: 'success',
+            text:
+              Array.isArray(updatedShifts) && updatedShifts.length > 0
+                ? `Dados e escala 5x2 de "${savedEmp.name}" atualizados automaticamente!`
+                : `Dados de "${savedEmp.name}" salvos com sucesso!`
+          });
+          setTimeout(() => setFeedbackMessage(null), 3500);
+        }}
+        onEmployeeDeleted={(deletedId) => {
+          if (selectedStoreId) {
+            markLocalEmployeeDeleted(selectedStoreId, deletedId);
+          }
+          setAllStoreEmployees((prev) => prev.filter((e) => e.id !== deletedId));
+          setEmployees((prev) => prev.filter((e) => e.id !== deletedId));
+          setShifts((prev) => prev.filter((s) => s.employeeId !== deletedId));
+        }}
       />
 
       {/* MODAL GERENCIADOR DE TIMES & LIDERANÇAS (EX.: CALÇADOS) */}
