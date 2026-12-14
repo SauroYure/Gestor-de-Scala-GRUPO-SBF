@@ -196,7 +196,7 @@ export async function PUT(request: NextRequest) {
           : undefined
         : auth.user.storeId || undefined;
 
-    const updated = await updateEmployee(String(id), {
+    let updated = await updateEmployee(String(id), {
       name: name !== undefined ? String(name).trim() : undefined,
       matricula: matricula !== undefined ? String(matricula).trim().toUpperCase() : undefined,
       role: role !== undefined ? (role ? String(role).trim() : null) : undefined,
@@ -218,6 +218,35 @@ export async function PUT(request: NextRequest) {
           : undefined
     });
 
+    // Fallback serverless: se o colaborador foi criado no navegador e esta instância não tem o registro,
+    // recria o registro de forma transparente em vez de retornar 404.
+    if (!updated && name && matricula) {
+      const pref1 =
+        preferredWeekdayOff !== undefined && preferredWeekdayOff !== null
+          ? parseInt(String(preferredWeekdayOff), 10)
+          : 0;
+      const rawPref2 =
+        secondPreferredWeekdayOff !== undefined &&
+        secondPreferredWeekdayOff !== null &&
+        secondPreferredWeekdayOff !== ''
+          ? parseInt(String(secondPreferredWeekdayOff), 10)
+          : null;
+      updated = await createEmployee({
+        name: String(name).trim(),
+        matricula: String(matricula).trim().toUpperCase(),
+        role: role ? String(role).trim() : null,
+        storeId: authorizedStoreId,
+        departmentId: departmentId ? String(departmentId) : undefined,
+        regime: '5x2',
+        entryTime: entryTime ? String(entryTime).trim() : undefined,
+        breakTime: breakTime ? String(breakTime).trim() : undefined,
+        exitTime: exitTime ? String(exitTime).trim() : undefined,
+        preferredWeekdayOff: pref1,
+        secondPreferredWeekdayOff:
+          rawPref2 !== null && !Number.isNaN(rawPref2) && rawPref2 !== pref1 ? rawPref2 : null
+      });
+    }
+
     if (!updated) {
       return NextResponse.json(
         { error: 'Colaborador não encontrado.' },
@@ -225,10 +254,7 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const offDaysChanged =
-      !previousEmp ||
-      (updated.preferredWeekdayOff ?? 0) !== (previousEmp.preferredWeekdayOff ?? 0) ||
-      (updated.secondPreferredWeekdayOff ?? null) !== (previousEmp.secondPreferredWeekdayOff ?? null);
+    const shouldApplyToSchedule = applyToSchedule !== false;
 
     let updatedShifts = undefined;
     const now = new Date();
@@ -236,7 +262,7 @@ export async function PUT(request: NextRequest) {
     const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
     const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
 
-    if (offDaysChanged || Boolean(applyToSchedule)) {
+    if (shouldApplyToSchedule) {
       await ensureCloudHydrated({ targetMonth: monthKey, force: true });
       const existingMonthShifts = await getShiftsForMonth(
         targetYear,
@@ -255,7 +281,26 @@ export async function PUT(request: NextRequest) {
         existingShifts: empExistingLeaves
       });
       await saveBatchShifts(updatedShifts);
-      await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey] });
+
+      // Também atualizar o mês seguinte para manter continuidade ao avançar o calendário
+      const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
+      const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
+      const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+      const existingNextShifts = await getShiftsForMonth(nextYear, nextMonth, updated.storeId);
+      const empNextLeaves = existingNextShifts.filter(
+        (s) =>
+          s.employeeId === updated.id &&
+          (s.status === 'FERIAS' || s.status === 'ATESTADO')
+      );
+      const nextMonthShifts = generateCLTSchedule({
+        year: nextYear,
+        month: nextMonth,
+        employees: [updated],
+        existingShifts: empNextLeaves
+      });
+      await saveBatchShifts(nextMonthShifts);
+
+      await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey] });
     } else {
       await syncCloudAfterWrite({ syncCore: true });
     }

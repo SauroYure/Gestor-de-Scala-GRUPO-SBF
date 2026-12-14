@@ -37,6 +37,11 @@ interface EmployeeManagerModalProps {
   onEmployeeDeleted?: (employeeId: string) => void;
 }
 
+const MONTH_NAMES_PT = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+];
+
 const WEEKDAY_OPTIONS = [
   { value: 0, label: 'Domingo' },
   { value: 1, label: 'Segunda-feira' },
@@ -122,7 +127,7 @@ export default function EmployeeManagerModal({
   const [exitTime, setExitTime] = useState('17:48');
   const [preferredWeekdayOff, setPreferredWeekdayOff] = useState(0);
   const [secondPreferredWeekdayOff, setSecondPreferredWeekdayOff] = useState<number | null>(null);
-  const [offDaysTouched, setOffDaysTouched] = useState(false);
+  const [applyToMonthSchedule, setApplyToMonthSchedule] = useState(true);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -149,7 +154,7 @@ export default function EmployeeManagerModal({
           : null;
       setPreferredWeekdayOff(off1);
       setSecondPreferredWeekdayOff(off2);
-      setOffDaysTouched(false);
+      setApplyToMonthSchedule(true);
       setActiveTab('form');
       setErrorMessage(null);
       setSuccessMessage(null);
@@ -172,7 +177,7 @@ export default function EmployeeManagerModal({
     setExitTime(deptObj?.defaultExitTime || '17:48');
     setPreferredWeekdayOff(0);
     setSecondPreferredWeekdayOff(null);
-    setOffDaysTouched(false);
+    setApplyToMonthSchedule(true);
     setErrorMessage(null);
     setSuccessMessage(null);
   };
@@ -196,7 +201,7 @@ export default function EmployeeManagerModal({
         : null;
     setPreferredWeekdayOff(off1);
     setSecondPreferredWeekdayOff(off2);
-    setOffDaysTouched(false);
+    setApplyToMonthSchedule(true);
     setActiveTab('form');
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -236,7 +241,7 @@ export default function EmployeeManagerModal({
             secondPreferredWeekdayOff,
             year,
             month,
-            applyToSchedule: offDaysTouched
+            applyToSchedule: applyToMonthSchedule
           })
         });
 
@@ -248,12 +253,13 @@ export default function EmployeeManagerModal({
               ? `Colaborador "${data.employee.name}" atualizado e escala do mês atualizada automaticamente!`
               : `Colaborador "${data.employee.name}" atualizado com sucesso no regime 5x2!`
           );
-          setOffDaysTouched(false);
           if (onEmployeeSaved && data.employee) {
             onEmployeeSaved(data.employee, data.updatedShifts);
           } else {
             await onEmployeeAddedOrRemoved();
           }
+          // Fecha automaticamente para exibir a mudança imediata na escala do mês
+          onClose();
         } else {
           setErrorMessage(data.error || 'Erro ao atualizar colaborador.');
         }
@@ -695,7 +701,7 @@ export default function EmployeeManagerModal({
                       key={opt.value}
                       onClick={() => {
                         setPreferredWeekdayOff(opt.value);
-                        setOffDaysTouched(true);
+                        setApplyToMonthSchedule(true);
                         if (secondPreferredWeekdayOff === opt.value) {
                           setSecondPreferredWeekdayOff(null);
                         }
@@ -730,7 +736,7 @@ export default function EmployeeManagerModal({
                 type="button"
                 onClick={() => {
                   setSecondPreferredWeekdayOff(null);
-                  setOffDaysTouched(true);
+                  setApplyToMonthSchedule(true);
                 }}
                 className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold border transition duration-150 flex items-center justify-between ${
                   secondPreferredWeekdayOff === null
@@ -762,7 +768,7 @@ export default function EmployeeManagerModal({
                         disabled={isSameAsFirst}
                         onClick={() => {
                           setSecondPreferredWeekdayOff(opt.value);
-                          setOffDaysTouched(true);
+                          setApplyToMonthSchedule(true);
                         }}
                         className={`py-2 px-1.5 rounded-xl text-xs font-medium border transition duration-150 text-center ${
                           isSameAsFirst
@@ -783,6 +789,26 @@ export default function EmployeeManagerModal({
                 Na escala 5x2, o colaborador mantém sua 1ª folga fixa e a 2ª folga é definida pela empresa conforme a demanda diária da loja (e também pode ser ajustada semana a semana direto na grade).
               </p>
             </div>
+
+            {editingId && (
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#00C781]/10 border border-[#00C781]/35 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={applyToMonthSchedule}
+                  onChange={(e) => setApplyToMonthSchedule(e.target.checked)}
+                  className="w-4 h-4 accent-[#00C781] rounded cursor-pointer"
+                />
+                <div className="text-xs">
+                  <span className="font-semibold text-[#F5F7FA] block">
+                    Aplicar automaticamente na escala do mês
+                    {month && year ? ` (${MONTH_NAMES_PT[month - 1]}/${year})` : ''}
+                  </span>
+                  <span className="text-[11px] text-[#9CA3AF]">
+                    Ao salvar, atualiza imediatamente todas as folgas 5x2 deste colaborador no mês selecionado.
+                  </span>
+                </div>
+              </label>
+            )}
 
             <div className="text-[11px] text-[#9CA3AF] block">
               <span>
