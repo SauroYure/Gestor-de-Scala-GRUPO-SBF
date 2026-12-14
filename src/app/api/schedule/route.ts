@@ -3,7 +3,7 @@ import { getShiftsForMonth, getEmployees, saveOrUpdateShift } from '@/lib/dbServ
 import { validateCLTCompliance } from '@/lib/cltValidator';
 import { ShiftStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +45,8 @@ export async function GET(request: NextRequest) {
       employees,
       allStoreEmployees,
       shifts,
-      complianceReport
+      complianceReport,
+      cloudPersistent: getCloudSyncStatus().available
     });
     res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res;
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
       notes
     );
 
-    await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
 
     let complianceReport = null;
     if (year && month) {
@@ -110,7 +111,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       shift: updatedShift,
-      complianceReport
+      complianceReport,
+      cloudSaved
     });
   } catch (error) {
     console.error('Erro na rota POST /api/schedule:', error);

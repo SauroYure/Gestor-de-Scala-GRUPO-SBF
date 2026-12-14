@@ -40,9 +40,9 @@ export async function POST(request: NextRequest) {
       existingShifts
     });
 
-    // Salvar no banco ou arquivo local + nuvem Firestore
+    // Salvar no banco ou arquivo local + nuvem Vercel Storage
     await saveBatchShifts(generatedShifts);
-    await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
 
     // Validar conformidade legal (cobertura da loja inteira quando sem filtro de setor)
     const complianceReport = validateCLTCompliance(employees, generatedShifts, {
@@ -55,7 +55,8 @@ export async function POST(request: NextRequest) {
       year,
       month,
       shifts: generatedShifts,
-      complianceReport
+      complianceReport,
+      cloudSaved
     });
   } catch (error) {
     console.error('Erro na rota POST /api/schedule/generate:', error);

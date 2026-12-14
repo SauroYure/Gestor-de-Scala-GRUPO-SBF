@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     });
 
     await saveBatchShifts(updatedShifts);
-    await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
 
     const complianceReport = validateCLTCompliance(employees, updatedShifts, {
       checkStoreCoverage: !departmentId
@@ -62,7 +62,8 @@ export async function POST(request: NextRequest) {
       year,
       month,
       shifts: updatedShifts,
-      complianceReport
+      complianceReport,
+      cloudSaved
     });
   } catch (error) {
     console.error('Erro na rota POST /api/schedule/copy-week:', error);

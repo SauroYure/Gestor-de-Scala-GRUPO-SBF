@@ -20,6 +20,11 @@ import CopyWeekModal from '@/components/CopyWeekModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
+  saveLocalShiftOverride,
+  saveLocalBatchShifts,
+  mergeShiftsWithLocalOverrides
+} from '@/lib/localShiftStore';
+import {
   Calendar,
   Sparkles,
   Printer,
@@ -255,9 +260,20 @@ export default function HomePage() {
       if (scheduleRes.ok) {
         const data = await scheduleRes.json();
         const emps: EmployeeInfo[] = data.employees || [];
+        const serverShifts: ShiftEntry[] = data.shifts || [];
+        const allowedEmpIds = new Set(emps.map((e) => e.id));
+        const resolvedShifts = data.cloudPersistent
+          ? serverShifts
+          : mergeShiftsWithLocalOverrides(
+              selectedStoreId,
+              selectedYear,
+              selectedMonth,
+              serverShifts,
+              allowedEmpIds
+            );
         setEmployees(emps);
         setAllStoreEmployees(data.allStoreEmployees || emps);
-        setShifts(data.shifts || []);
+        setShifts(resolvedShifts);
         setComplianceReport(data.complianceReport || null);
       } else {
         const errData = await scheduleRes.json().catch(() => ({}));
@@ -315,7 +331,11 @@ export default function HomePage() {
 
       const data = await res.json();
       if (res.ok) {
-        setShifts(data.shifts || []);
+        const generatedShifts: ShiftEntry[] = data.shifts || [];
+        setShifts(generatedShifts);
+        if (selectedStoreId) {
+          saveLocalBatchShifts(selectedStoreId, selectedYear, selectedMonth, generatedShifts);
+        }
         setComplianceReport(data.complianceReport || null);
         setFeedbackMessage({
           type: 'success',
@@ -359,18 +379,42 @@ export default function HomePage() {
 
       if (res.ok) {
         const data = await res.json();
+        const savedShift: ShiftEntry = data.shift || {
+          employeeId,
+          date,
+          status: newStatus,
+          notes: notes || null
+        };
+        if (selectedStoreId) {
+          saveLocalShiftOverride(selectedStoreId, selectedYear, selectedMonth, savedShift);
+        }
         setShifts((prev) => {
           const idx = prev.findIndex((s) => s.employeeId === employeeId && s.date === date);
           if (idx >= 0) {
             const next = [...prev];
-            next[idx] = data.shift;
+            next[idx] = savedShift;
             return next;
           }
-          return [...prev, data.shift];
+          return [...prev, savedShift];
         });
         if (data.complianceReport) {
           setComplianceReport(data.complianceReport);
         }
+        setFeedbackMessage({
+          type: 'success',
+          text: 'Alteração de folga/turno salva com sucesso!'
+        });
+        setTimeout(() => {
+          setFeedbackMessage((curr) =>
+            curr?.text === 'Alteração de folga/turno salva com sucesso!' ? null : curr
+          );
+        }, 2500);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setFeedbackMessage({
+          type: 'error',
+          text: errData.error || 'Não foi possível salvar a alteração.'
+        });
       }
     } catch (err) {
       console.error('Erro ao atualizar turno:', err);
@@ -1248,6 +1292,9 @@ export default function HomePage() {
         departmentName={activeDepartment?.name}
         onCopied={(newShifts, newReport, msg) => {
           setShifts(newShifts);
+          if (selectedStoreId) {
+            saveLocalBatchShifts(selectedStoreId, selectedYear, selectedMonth, newShifts);
+          }
           if (newReport) setComplianceReport(newReport);
           setFeedbackMessage({ type: 'success', text: msg });
           setTimeout(() => setFeedbackMessage(null), 4000);
