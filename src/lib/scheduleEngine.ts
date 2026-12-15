@@ -1,4 +1,4 @@
-import { ShiftEntry, EmployeeInfo, ShiftStatus } from './types';
+import { ShiftEntry, EmployeeInfo, ShiftStatus, isAbsenceStatus } from './types';
 import { getStoreClosedHoliday, isStoreClosedHoliday } from './holidays';
 import { validateCLTCompliance } from './cltValidator';
 import {
@@ -201,7 +201,7 @@ function enforceExactTwoOffDaysPerWeek(
     if (inMonth.length === 0) continue;
 
     const weekEntries = inMonth.map((d) => list[byDate.get(d)!]).filter(Boolean);
-    const hasLeave = weekEntries.some((s) => s.status === 'FERIAS' || s.status === 'ATESTADO');
+    const hasLeave = weekEntries.some((s) => isAbsenceStatus(s.status));
     if (hasLeave) continue;
 
     const lockedHolidayDates = new Set(inMonth.filter((d) => isStoreClosedHoliday(d)));
@@ -305,7 +305,7 @@ function enforceExactTwoOffDaysPerWeek(
         if (prevInMonth.length === 7 && prevSun && !isStoreClosedHoliday(prevSun)) {
           const prevHasLeave = prevInMonth.some((d) => {
             const st = list[byDate.get(d)!]?.status;
-            return st === 'FERIAS' || st === 'ATESTADO';
+            return Boolean(st && isAbsenceStatus(st));
           });
           if (!prevHasLeave) {
             const prevStart = prevInMonth[0];
@@ -481,7 +481,7 @@ export function generateCLTSchedule({
     for (const dateStr of allDates) {
       if (isStoreClosedHoliday(dateStr)) continue;
       const existing = existingMap.get(`${emp.id}_${dateStr}`);
-      if (existing && (existing.status === 'FERIAS' || existing.status === 'ATESTADO')) {
+      if (existing && isAbsenceStatus(existing.status)) {
         incOffCount(deptKey, dateStr);
         continue;
       }
@@ -547,7 +547,7 @@ export function generateCLTSchedule({
 
       for (const dStr of weekDatesInMonth) {
         const existing = existingMap.get(`${employee.id}_${dStr}`);
-        if (existing && (existing.status === 'FERIAS' || existing.status === 'ATESTADO')) {
+        if (existing && isAbsenceStatus(existing.status)) {
           baseOffDates.add(dStr);
           continue;
         }
@@ -720,7 +720,7 @@ export function generateCLTSchedule({
         const closedHoliday = getStoreClosedHoliday(dateStr);
 
         const existing = existingMap.get(`${employee.id}_${dateStr}`);
-        if (existing && (existing.status === 'FERIAS' || existing.status === 'ATESTADO')) {
+        if (existing && isAbsenceStatus(existing.status)) {
           empShifts.push({
             ...existing,
             employeeId: employee.id,
@@ -886,7 +886,7 @@ export function generateCLTSchedule({
         const editableWeekDates = weekOpenDates.filter((d) => {
           if (d === dateStr) return false;
           const sh = currentShifts.find((s) => s.date === d);
-          if (!sh || sh.status === 'FERIAS' || sh.status === 'ATESTADO') return false;
+          if (!sh || isAbsenceStatus(sh.status)) return false;
           const cov = getWorkingCount(d);
           return sh.status === 'TRABALHO' ? cov >= 2 : cov >= 1;
         });
@@ -898,7 +898,7 @@ export function generateCLTSchedule({
 
             const trial = currentShifts.map((s) => {
               if (!weekOpenDates.includes(s.date)) return s;
-              if (s.status === 'FERIAS' || s.status === 'ATESTADO') return s;
+              if (isAbsenceStatus(s.status)) return s;
               if (s.date === offA || s.date === offB) {
                 return {
                   ...s,
@@ -1099,8 +1099,8 @@ export function copyWeekSchedule({
       const dow = getDay(parseISO(dStr));
       const existing = shiftMap.get(`${emp.id}_${dStr}`);
       const st = existing?.status || 'TRABALHO';
-      // Nunca propagar férias/atestado nem folga de Natal como se fosse folga normal de sexta-feira
-      if (isStoreClosedHoliday(dStr) || st === 'FERIAS' || st === 'ATESTADO') {
+      // Nunca propagar férias/atestado/afastamento nem folga de Natal como se fosse folga normal de sexta-feira
+      if (isStoreClosedHoliday(dStr) || isAbsenceStatus(st)) {
         templateByDow.set(dow, 'TRABALHO');
       } else {
         templateByDow.set(dow, st);
@@ -1117,7 +1117,7 @@ export function copyWeekSchedule({
         const closedHoliday = getStoreClosedHoliday(dStr);
         const current = shiftMap.get(`${emp.id}_${dStr}`);
 
-        if (current && (current.status === 'FERIAS' || current.status === 'ATESTADO')) {
+        if (current && isAbsenceStatus(current.status)) {
           empList.push({ ...current, employeeId: emp.id, date: dStr });
           continue;
         }

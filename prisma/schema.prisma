@@ -14,6 +14,7 @@ enum ShiftStatus {
   FOLGA_DOMINGO
   FERIAS
   ATESTADO
+  AFASTAMENTO
 }
 
 model Store {

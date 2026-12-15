@@ -8,7 +8,9 @@ import {
   StoreInfo,
   ShiftEntry,
   ShiftStatus,
-  CLTComplianceReport
+  CLTComplianceReport,
+  SHIFT_LABELS,
+  classifyShiftPeriod
 } from '@/lib/types';
 import ScheduleGrid from '@/components/ScheduleGrid';
 import EmployeeManagerModal from '@/components/EmployeeManagerModal';
@@ -50,7 +52,9 @@ import {
   Lock,
   UserCheck,
   Settings2,
-  Copy
+  Copy,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -369,12 +373,13 @@ export default function HomePage() {
     }
   };
 
-  // Atualizar turno individual
+  // Atualizar turno individual ou período (Férias, Atestado, Afastamento)
   const handleUpdateShift = async (
     employeeId: string,
     date: string,
     newStatus: ShiftStatus,
-    notes?: string | null
+    notes?: string | null,
+    range?: { startDate: string; endDate: string }
   ) => {
     try {
       const res = await authFetch('/api/schedule', {
@@ -383,6 +388,8 @@ export default function HomePage() {
         body: JSON.stringify({
           employeeId,
           date,
+          startDate: range?.startDate,
+          endDate: range?.endDate,
           status: newStatus,
           notes: notes || undefined,
           year: selectedYear,
@@ -394,36 +401,80 @@ export default function HomePage() {
 
       if (res.ok) {
         const data = await res.json();
-        const savedShift: ShiftEntry = data.shift || {
-          employeeId,
-          date,
-          status: newStatus,
-          notes: notes || null
-        };
+        const savedShifts: ShiftEntry[] =
+          Array.isArray(data.updatedShifts) && data.updatedShifts.length > 0
+            ? data.updatedShifts
+            : [
+                data.shift || {
+                  employeeId,
+                  date,
+                  status: newStatus,
+                  notes: notes || null
+                }
+              ];
+
+        // Persistir todos os dias salvos no armazenamento local (agrupados por mês/ano)
         if (selectedStoreId) {
-          saveLocalShiftOverride(selectedStoreId, selectedYear, selectedMonth, savedShift);
-        }
-        setShifts((prev) => {
-          const idx = prev.findIndex((s) => s.employeeId === employeeId && s.date === date);
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = savedShift;
-            return next;
+          const byMonth = new Map<string, ShiftEntry[]>();
+          for (const s of savedShifts) {
+            const mk = s.date.slice(0, 7);
+            if (!byMonth.has(mk)) byMonth.set(mk, []);
+            byMonth.get(mk)!.push(s);
           }
-          return [...prev, savedShift];
-        });
+          for (const [mk, entries] of byMonth.entries()) {
+            const [yStr, mStr] = mk.split('-');
+            const yNum = Number(yStr);
+            const mNum = Number(mStr);
+            if (entries.length === 1) {
+              saveLocalShiftOverride(selectedStoreId, yNum, mNum, entries[0]);
+            } else {
+              saveLocalBatchShifts(selectedStoreId, yNum, mNum, entries);
+            }
+          }
+        }
+
+        // Atualizar estado React apenas com as datas pertencentes ao mês ativo exibido
+        const activeMonthPrefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-`;
+        const activeMonthUpdates = savedShifts.filter((s) => s.date.startsWith(activeMonthPrefix));
+
+        if (activeMonthUpdates.length > 0) {
+          setShifts((prev) => {
+            const next = [...prev];
+            for (const updated of activeMonthUpdates) {
+              const idx = next.findIndex(
+                (s) => s.employeeId === updated.employeeId && s.date === updated.date
+              );
+              if (idx >= 0) {
+                next[idx] = updated;
+              } else {
+                next.push(updated);
+              }
+            }
+            return next;
+          });
+        }
+
         if (data.complianceReport) {
           setComplianceReport(data.complianceReport);
         }
+
+        const formatBrDate = (iso: string) => {
+          const [y, m, d] = iso.split('-');
+          return `${d}/${m}/${y}`;
+        };
+
+        const successText =
+          range && savedShifts.length > 1
+            ? `${SHIFT_LABELS[newStatus]?.label || newStatus} aplicada de ${formatBrDate(range.startDate)} até ${formatBrDate(range.endDate)} (${savedShifts.length} dias)!`
+            : 'Alteração de folga/turno salva com sucesso!';
+
         setFeedbackMessage({
           type: 'success',
-          text: 'Alteração de folga/turno salva com sucesso!'
+          text: successText
         });
         setTimeout(() => {
-          setFeedbackMessage((curr) =>
-            curr?.text === 'Alteração de folga/turno salva com sucesso!' ? null : curr
-          );
-        }, 2500);
+          setFeedbackMessage((curr) => (curr?.text === successText ? null : curr));
+        }, 3500);
       } else {
         const errData = await res.json().catch(() => ({}));
         setFeedbackMessage({
@@ -544,12 +595,14 @@ export default function HomePage() {
       'Folgas Sem. (FSR)',
       'Folgas Dom. (FD)',
       'Total Folgas',
-      'Férias / Atestados'
+      'Férias / Atest. / Afast.'
     ];
     csvLines.push(tableHeaders.map(escapeCsv).join(';'));
 
-    // Contadores diários para a linha de cobertura no rodapé da tabela
+    // Contadores diários para as linhas de cobertura no rodapé da tabela
     const dailyCoverageCounts = new Array(daysInMonth).fill(0);
+    const dailyAberturaCounts = new Array(daysInMonth).fill(0);
+    const dailyFechamentoCounts = new Array(daysInMonth).fill(0);
 
     // 3. LINHAS DOS COLABORADORES
     filteredEmployees.forEach((emp) => {
@@ -581,9 +634,12 @@ export default function HomePage() {
         const isSun = dayDate.getDay() === 0;
         const status = shiftLookup.get(`${emp.id}_${dateStr}`) || 'TRABALHO';
 
+        const isAbertura = classifyShiftPeriod(emp) === 'abertura';
         if (status === 'TRABALHO') {
           workCount++;
           dailyCoverageCounts[dayNum - 1]++;
+          if (isAbertura) dailyAberturaCounts[dayNum - 1]++;
+          else dailyFechamentoCounts[dayNum - 1]++;
           rowCols.push(escapeCsv('T'));
         } else if (status === 'FOLGA_DOMINGO') {
           sundayOffCount++;
@@ -602,9 +658,14 @@ export default function HomePage() {
         } else if (status === 'ATESTADO') {
           leaveCount++;
           rowCols.push(escapeCsv('A'));
+        } else if (status === 'AFASTAMENTO') {
+          leaveCount++;
+          rowCols.push(escapeCsv('AF'));
         } else {
           workCount++;
           dailyCoverageCounts[dayNum - 1]++;
+          if (isAbertura) dailyAberturaCounts[dayNum - 1]++;
+          else dailyFechamentoCounts[dayNum - 1]++;
           rowCols.push(escapeCsv('T'));
         }
       }
@@ -646,6 +707,44 @@ export default function HomePage() {
     ];
     csvLines.push(coverageRow.join(';'));
 
+    const aberturaRow = [
+      escapeCsv('ABERTURA'),
+      escapeCsv('Colaboradores em Abertura'),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      ...dailyAberturaCounts.map((cnt) => escapeCsv(cnt)),
+      escapeCsv(dailyAberturaCounts.reduce((a, b) => a + b, 0)),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv('')
+    ];
+    csvLines.push(aberturaRow.join(';'));
+
+    const fechamentoRow = [
+      escapeCsv('FECHAMENTO'),
+      escapeCsv('Colaboradores em Fechamento'),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      ...dailyFechamentoCounts.map((cnt) => escapeCsv(cnt)),
+      escapeCsv(dailyFechamentoCounts.reduce((a, b) => a + b, 0)),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv('')
+    ];
+    csvLines.push(fechamentoRow.join(';'));
+
     // Linha em branco separadora
     csvLines.push('');
 
@@ -657,6 +756,7 @@ export default function HomePage() {
     csvLines.push([escapeCsv('FD'), escapeCsv('Folga Dominical (DSR Domingo)'), escapeCsv('Repouso semanal remunerado em domingo (Obrigatório por revezamento)')].join(';'));
     csvLines.push([escapeCsv('FE'), escapeCsv('Férias'), escapeCsv('Afastamento regulamentar por período de férias')].join(';'));
     csvLines.push([escapeCsv('A'), escapeCsv('Atestado Médico / Licença'), escapeCsv('Ausência legalmente justificada')].join(';'));
+    csvLines.push([escapeCsv('AF'), escapeCsv('Afastamento'), escapeCsv('Afastamento previdenciário, INSS ou licença prolongada')].join(';'));
 
     // Linha em branco
     csvLines.push('');
@@ -720,6 +820,19 @@ export default function HomePage() {
         (e.role && e.role.toLowerCase().includes(q))
     );
   }, [employees, selectedDeptId, searchQuery]);
+
+  const shiftPeriodCounts = useMemo(() => {
+    let abertura = 0;
+    let fechamento = 0;
+    for (const emp of filteredEmployees) {
+      if (classifyShiftPeriod(emp) === 'abertura') {
+        abertura++;
+      } else {
+        fechamento++;
+      }
+    }
+    return { abertura, fechamento };
+  }, [filteredEmployees]);
 
   const stats = useMemo(() => {
     let totalTrab = 0;
@@ -924,18 +1037,33 @@ export default function HomePage() {
 
       {/* CARDS DE INDICADORES (SPACE GROTESK 700 / 32px) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 no-print">
-        {/* CARD 1: EQUIPE ATIVA */}
-        <div className="bg-[#0D1117] p-5 rounded-2xl border border-[#252B35] hover:border-[#3E4756] transition-all flex items-center justify-between">
-          <div>
+        {/* CARD 1: EQUIPE ATIVA (COM CONTAGEM ABERTURA E FECHAMENTO) */}
+        <div className="bg-[#0D1117] p-5 rounded-2xl border border-[#252B35] hover:border-[#3E4756] transition-all flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <span className="text-xs text-[#9CA3AF] font-medium uppercase tracking-wider block">
               Equipe Ativa
             </span>
             <div className="text-3xl font-heading font-bold text-[#F5F7FA] mt-1 tracking-tight">
               {filteredEmployees.length}
             </div>
-            <span className="text-xs text-[#9CA3AF] mt-1 block">Colaboradores na equipe</span>
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#FFC400]/10 text-[#FFC400] border border-[#FFC400]/30"
+                title="Colaboradores no turno de Abertura"
+              >
+                <Sun className="w-3 h-3" />
+                Abertura: <strong className="font-mono">{shiftPeriodCounts.abertura}</strong>
+              </span>
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/30"
+                title="Colaboradores no turno de Fechamento"
+              >
+                <Moon className="w-3 h-3" />
+                Fechamento: <strong className="font-mono">{shiftPeriodCounts.fechamento}</strong>
+              </span>
+            </div>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-[#E31B23]/10 text-[#E31B23] border border-[#E31B23]/25 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-xl bg-[#E31B23]/10 text-[#E31B23] border border-[#E31B23]/25 flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
           </div>
         </div>

@@ -1,4 +1,23 @@
-export type ShiftStatus = 'TRABALHO' | 'FOLGA' | 'FOLGA_DOMINGO' | 'FERIAS' | 'ATESTADO';
+export type ShiftStatus = 'TRABALHO' | 'FOLGA' | 'FOLGA_DOMINGO' | 'FERIAS' | 'ATESTADO' | 'AFASTAMENTO';
+
+export function isAbsenceStatus(status?: ShiftStatus | null): boolean {
+  return status === 'FERIAS' || status === 'ATESTADO' || status === 'AFASTAMENTO';
+}
+
+export function classifyShiftPeriod(emp: Pick<EmployeeInfo, 'role' | 'entryTime'>): 'abertura' | 'fechamento' {
+  const roleLower = (emp.role || '').toLowerCase();
+  if (roleLower.includes('fechamento')) return 'fechamento';
+  if (roleLower.includes('abertura')) return 'abertura';
+  const entry = (emp.entryTime || '').trim();
+  const match = entry.match(/^(\d{1,2})/);
+  if (match) {
+    const hour = parseInt(match[1], 10);
+    if (!Number.isNaN(hour)) {
+      return hour < 12 ? 'abertura' : 'fechamento';
+    }
+  }
+  return 'abertura';
+}
 export type ScheduleRegime = '5x2';
 export type UserRole = 'SUPER_ADMIN' | 'STORE_USER';
 
@@ -164,5 +183,11 @@ export const SHIFT_LABELS: Record<ShiftStatus, { code: string; label: string; bg
     label: 'Atestado Médico',
     bgClass: 'bg-[#E31B23]/15 border-[#E31B23]/35 hover:border-[#E31B23]/70',
     textClass: 'text-[#FF5252] font-mono font-bold'
+  },
+  AFASTAMENTO: {
+    code: 'AF',
+    label: 'Afastamento',
+    bgClass: 'bg-[#A855F7]/15 border-[#A855F7]/40 hover:border-[#A855F7]/70',
+    textClass: 'text-[#C084FC] font-mono font-bold'
   }
 };

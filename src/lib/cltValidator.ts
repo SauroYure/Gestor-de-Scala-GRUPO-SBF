@@ -131,13 +131,16 @@ export function validateCLTCompliance(
       const weekEndStr = format(endOfWeek(parseISO(weekStartStr), { weekStartsOn: 1 }), 'yyyy-MM-dd');
       const weekRange = `${weekStartStr} a ${weekEndStr}`;
 
-      const hasLeave = weekShifts.some((s) => s.status === 'FERIAS' || s.status === 'ATESTADO');
+      const hasLeave = weekShifts.some(
+        (s) => s.status === 'FERIAS' || s.status === 'ATESTADO' || s.status === 'AFASTAMENTO'
+      );
       const offDaysCount = weekShifts.filter(
         (s) =>
           s.status === 'FOLGA' ||
           s.status === 'FOLGA_DOMINGO' ||
           s.status === 'FERIAS' ||
-          s.status === 'ATESTADO'
+          s.status === 'ATESTADO' ||
+          s.status === 'AFASTAMENTO'
       ).length;
 
       const requiredOffDays = weekShifts.length === 7 ? 2 : weekShifts.length === 6 ? 1 : 0;

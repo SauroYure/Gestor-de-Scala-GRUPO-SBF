@@ -6,7 +6,9 @@ import {
   ShiftEntry,
   ShiftStatus,
   CLTComplianceReport,
-  SHIFT_LABELS
+  SHIFT_LABELS,
+  isAbsenceStatus,
+  classifyShiftPeriod
 } from '@/lib/types';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import {
@@ -24,7 +26,10 @@ import {
   HelpCircle,
   Clock,
   Pencil,
-  Sparkles
+  Sparkles,
+  CalendarRange,
+  Sun,
+  Moon
 } from 'lucide-react';
 
 interface ScheduleGridProps {
@@ -38,7 +43,13 @@ interface ScheduleGridProps {
   teamName?: string;
   teamLeader?: string | null;
   isGenerating?: boolean;
-  onUpdateShift: (employeeId: string, date: string, newStatus: ShiftStatus, notes?: string | null) => Promise<void>;
+  onUpdateShift: (
+    employeeId: string,
+    date: string,
+    newStatus: ShiftStatus,
+    notes?: string | null,
+    range?: { startDate: string; endDate: string }
+  ) => Promise<void>;
   onRegenerateSchedule?: () => Promise<void>;
   onEditEmployee?: (employee: EmployeeInfo) => void;
 }
@@ -73,6 +84,10 @@ export default function ScheduleGrid({
     employeeHours?: string;
   } | null>(null);
   const [cellNotes, setCellNotes] = useState('');
+  const [pendingStatus, setPendingStatus] = useState<ShiftStatus | null>(null);
+  const [rangeStartDate, setRangeStartDate] = useState('');
+  const [rangeEndDate, setRangeEndDate] = useState('');
+  const [rangeError, setRangeError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
 
   const daysInMonth = getDaysInMonth(new Date(year, month - 1, 1));
@@ -100,17 +115,48 @@ export default function ScheduleGrid({
 
   const dailyCoverage = daysArray.map((day) => {
     let workingCount = 0;
+    let aberturaCount = 0;
+    let fechamentoCount = 0;
     for (const emp of employees) {
       const shift = shiftMap.get(`${emp.id}_${day.dateStr}`);
       if (shift && shift.status === 'TRABALHO') {
         workingCount++;
+        if (classifyShiftPeriod(emp) === 'abertura') {
+          aberturaCount++;
+        } else {
+          fechamentoCount++;
+        }
       }
     }
-    return workingCount;
+    return {
+      total: workingCount,
+      abertura: aberturaCount,
+      fechamento: fechamentoCount
+    };
   });
+
+  const computeRangeDaysCount = (startStr: string, endStr: string): number => {
+    if (!startStr || !endStr || endStr < startStr) return 0;
+    const [sy, sm, sd] = startStr.split('-').map(Number);
+    const [ey, em, ed] = endStr.split('-').map(Number);
+    const diffMs = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+    return Math.floor(diffMs / 86400000) + 1;
+  };
 
   const handleStatusChange = async (newStatus: ShiftStatus) => {
     if (!selectedCell) return;
+
+    // Para Férias, Atestado e Afastamento, permite escolher Data de Início e Data de Fim antes de aplicar
+    if (isAbsenceStatus(newStatus)) {
+      setPendingStatus(newStatus);
+      setRangeError(null);
+      if (!rangeStartDate) setRangeStartDate(selectedCell.date);
+      if (!rangeEndDate || rangeEndDate < (rangeStartDate || selectedCell.date)) {
+        setRangeEndDate(rangeStartDate || selectedCell.date);
+      }
+      return;
+    }
+
     setIsUpdating(true);
     try {
       await onUpdateShift(
@@ -120,6 +166,40 @@ export default function ScheduleGrid({
         cellNotes.trim() || null
       );
       setSelectedCell(null);
+      setPendingStatus(null);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleApplyRangeStatus = async () => {
+    if (!selectedCell || !pendingStatus) return;
+    if (!rangeStartDate || !rangeEndDate) {
+      setRangeError('Informe a data de início e a data de fim.');
+      return;
+    }
+    if (rangeEndDate < rangeStartDate) {
+      setRangeError('A data de fim não pode ser anterior à data de início.');
+      return;
+    }
+    const daysCount = computeRangeDaysCount(rangeStartDate, rangeEndDate);
+    if (daysCount > 366) {
+      setRangeError('O período máximo permitido por lançamento é de 366 dias.');
+      return;
+    }
+
+    setRangeError(null);
+    setIsUpdating(true);
+    try {
+      await onUpdateShift(
+        selectedCell.employeeId,
+        rangeStartDate,
+        pendingStatus,
+        cellNotes.trim() || null,
+        { startDate: rangeStartDate, endDate: rangeEndDate }
+      );
+      setSelectedCell(null);
+      setPendingStatus(null);
     } finally {
       setIsUpdating(false);
     }
@@ -359,6 +439,10 @@ export default function ScheduleGrid({
                                 employeeHours: shiftHoursText
                               });
                               setCellNotes(shift?.notes || '');
+                              setPendingStatus(isAbsenceStatus(status) ? status : null);
+                              setRangeStartDate(day.dateStr);
+                              setRangeEndDate(day.dateStr);
+                              setRangeError(null);
                             }}
                             title={`${emp.name} em ${day.dateStr}: ${badgeInfo.label}${
                               status === 'FOLGA' || status === 'FOLGA_DOMINGO'
@@ -399,13 +483,13 @@ export default function ScheduleGrid({
             )}
           </tbody>
 
-          {/* LINHA DE COBERTURA DIÁRIA */}
+          {/* LINHAS DE COBERTURA DIÁRIA (TOTAL, ABERTURA E FECHAMENTO) */}
           <tfoot>
             <tr className="bg-[#11161D] font-medium text-xs border-t-2 border-[#252B35] text-[#9CA3AF]">
               <td className="sticky left-0 z-20 bg-[#11161D] px-4 py-2.5 text-left font-heading font-semibold shadow-[2px_0_10px_rgba(0,0,0,0.5)] text-[#F5F7FA]">
                 Em Trabalho
               </td>
-              {dailyCoverage.map((count, idx) => {
+              {dailyCoverage.map((cov, idx) => {
                 const day = daysArray[idx];
                 const isClosed = Boolean(day.closedHoliday);
                 return (
@@ -414,7 +498,7 @@ export default function ScheduleGrid({
                     title={
                       isClosed
                         ? `${day.closedHoliday!.name} — Loja Fechada`
-                        : `${count} colaborador(es) em trabalho`
+                        : `${cov.total} colaborador(es) em trabalho (${cov.abertura} Abertura • ${cov.fechamento} Fechamento)`
                     }
                     className={`px-1 py-2 border-l border-[#252B35]/60 font-mono font-bold text-xs ${isClosed
                         ? 'bg-[#A855F7]/15 text-[#C084FC] text-[10px]'
@@ -423,11 +507,73 @@ export default function ScheduleGrid({
                           : 'text-[#F5F7FA]'
                       }`}
                   >
-                    {isClosed && count === 0 ? 'Fech.' : count}
+                    {isClosed && cov.total === 0 ? 'Fech.' : cov.total}
                   </td>
                 );
               })}
               <td colSpan={3} className="border-l border-[#252B35] bg-[#11161D]"></td>
+            </tr>
+
+            {/* COBERTURA DIÁRIA — ABERTURA */}
+            <tr className="bg-[#0D1117] font-medium text-[11px] border-t border-[#252B35]/70 text-[#FFC400]">
+              <td className="sticky left-0 z-20 bg-[#0D1117] px-4 py-2 text-left font-semibold shadow-[2px_0_10px_rgba(0,0,0,0.5)] text-[#FFC400]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sun className="w-3.5 h-3.5 text-[#FFC400]" />
+                  Abertura
+                </span>
+              </td>
+              {dailyCoverage.map((cov, idx) => {
+                const day = daysArray[idx];
+                const isClosed = Boolean(day.closedHoliday);
+                return (
+                  <td
+                    key={`cov-ab-${idx}`}
+                    title={
+                      isClosed
+                        ? `${day.closedHoliday!.name} — Loja Fechada`
+                        : `${cov.abertura} colaborador(es) na Abertura`
+                    }
+                    className={`px-1 py-1.5 border-l border-[#252B35]/60 font-mono font-semibold ${isClosed
+                        ? 'bg-[#A855F7]/10 text-[#C084FC]/70'
+                        : 'text-[#FFC400]'
+                      }`}
+                  >
+                    {isClosed && cov.abertura === 0 ? '—' : cov.abertura}
+                  </td>
+                );
+              })}
+              <td colSpan={3} className="border-l border-[#252B35] bg-[#0D1117]"></td>
+            </tr>
+
+            {/* COBERTURA DIÁRIA — FECHAMENTO */}
+            <tr className="bg-[#0D1117] font-medium text-[11px] border-t border-[#252B35]/70 text-[#38BDF8]">
+              <td className="sticky left-0 z-20 bg-[#0D1117] px-4 py-2 text-left font-semibold shadow-[2px_0_10px_rgba(0,0,0,0.5)] text-[#38BDF8]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  Fechamento
+                </span>
+              </td>
+              {dailyCoverage.map((cov, idx) => {
+                const day = daysArray[idx];
+                const isClosed = Boolean(day.closedHoliday);
+                return (
+                  <td
+                    key={`cov-fech-${idx}`}
+                    title={
+                      isClosed
+                        ? `${day.closedHoliday!.name} — Loja Fechada`
+                        : `${cov.fechamento} colaborador(es) no Fechamento`
+                    }
+                    className={`px-1 py-1.5 border-l border-[#252B35]/60 font-mono font-semibold ${isClosed
+                        ? 'bg-[#A855F7]/10 text-[#C084FC]/70'
+                        : 'text-[#38BDF8]'
+                      }`}
+                  >
+                    {isClosed && cov.fechamento === 0 ? '—' : cov.fechamento}
+                  </td>
+                );
+              })}
+              <td colSpan={3} className="border-l border-[#252B35] bg-[#0D1117]"></td>
             </tr>
           </tfoot>
         </table>
@@ -454,6 +600,9 @@ export default function ScheduleGrid({
             <span className="flex items-center gap-1">
               <strong className="border border-purple-400 text-purple-800 px-1 py-0.2 rounded bg-purple-50">A</strong> Atestado Médico
             </span>
+            <span className="flex items-center gap-1">
+              <strong className="border border-fuchsia-400 text-fuchsia-800 px-1 py-0.2 rounded bg-fuchsia-50">AF</strong> Afastamento
+            </span>
           </div>
           <span className="text-gray-600 italic">Afixação Obrigatória (Art. 74 § 2º CLT)</span>
         </div>
@@ -478,7 +627,7 @@ export default function ScheduleGrid({
       {/* MODAL DE EDIÇÃO DE TURNO - SAAS CORPORATIVO */}
       {selectedCell && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#0D1117] border border-[#252B35] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-5">
+          <div className="bg-[#0D1117] border border-[#252B35] rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl space-y-5">
             <div>
               <h4 className="text-base font-heading font-bold text-[#F5F7FA]">
                 Alterar Turno de Trabalho
@@ -504,13 +653,18 @@ export default function ScheduleGrid({
 
             <div className="space-y-2">
               {Object.entries(SHIFT_LABELS).map(([statusKey, info]) => {
-                const isCurrent = selectedCell.currentStatus === statusKey;
+                const typedKey = statusKey as ShiftStatus;
+                const isAbsence = isAbsenceStatus(typedKey);
+                const isSelected = pendingStatus
+                  ? pendingStatus === typedKey
+                  : selectedCell.currentStatus === typedKey;
                 return (
                   <button
                     key={statusKey}
+                    type="button"
                     disabled={isUpdating}
-                    onClick={() => handleStatusChange(statusKey as ShiftStatus)}
-                    className={`w-full flex items-center justify-between p-3 rounded-xl border text-sm font-medium transition duration-150 ${isCurrent
+                    onClick={() => handleStatusChange(typedKey)}
+                    className={`w-full flex items-center justify-between p-3 rounded-xl border text-sm font-medium transition duration-150 ${isSelected
                         ? 'border-[#E31B23] bg-[#E31B23]/15 text-[#F5F7FA]'
                         : 'border-[#252B35] hover:border-[#252B35]/80 bg-[#11161D] hover:bg-[#161D27] text-[#9CA3AF] hover:text-[#F5F7FA]'
                       }`}
@@ -521,13 +675,83 @@ export default function ScheduleGrid({
                       >
                         {info.code}
                       </span>
-                      <span className="font-sans font-medium text-xs">{info.label}</span>
+                      <div className="text-left">
+                        <span className="font-sans font-medium text-xs block">{info.label}</span>
+                        {isAbsence && (
+                          <span className="text-[10px] text-[#9CA3AF]">
+                            Permite definir data de início e fim
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    {isCurrent && <CheckCircle2 className="w-4 h-4 text-[#E31B23]" />}
+                    {isSelected && <CheckCircle2 className="w-4 h-4 text-[#E31B23]" />}
                   </button>
                 );
               })}
             </div>
+
+            {/* PERÍODO (DATA DE INÍCIO E FIM) PARA FÉRIAS, ATESTADO E AFASTAMENTO */}
+            {pendingStatus && isAbsenceStatus(pendingStatus) && (
+              <div className="p-3.5 rounded-xl bg-[#11161D] border border-[#A855F7]/35 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F7FA]">
+                    <CalendarRange className="w-4 h-4 text-[#C084FC]" />
+                    <span>Período de {SHIFT_LABELS[pendingStatus].label}</span>
+                  </div>
+                  {computeRangeDaysCount(rangeStartDate, rangeEndDate) > 0 && (
+                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-semibold bg-[#A855F7]/15 text-[#C084FC] border border-[#A855F7]/35">
+                      {computeRangeDaysCount(rangeStartDate, rangeEndDate)}{' '}
+                      {computeRangeDaysCount(rangeStartDate, rangeEndDate) === 1 ? 'dia' : 'dias'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-[#9CA3AF] block">
+                      Data de Início
+                    </label>
+                    <input
+                      type="date"
+                      value={rangeStartDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRangeStartDate(val);
+                        if (val && (!rangeEndDate || rangeEndDate < val)) {
+                          setRangeEndDate(val);
+                        }
+                        setRangeError(null);
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-[#050608] text-[#F5F7FA] border border-[#252B35] hover:border-[#3E4756] rounded-lg focus:outline-none focus:border-[#A855F7] transition"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-[#9CA3AF] block">
+                      Data de Fim
+                    </label>
+                    <input
+                      type="date"
+                      min={rangeStartDate || undefined}
+                      value={rangeEndDate}
+                      onChange={(e) => {
+                        setRangeEndDate(e.target.value);
+                        setRangeError(null);
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-[#050608] text-[#F5F7FA] border border-[#252B35] hover:border-[#3E4756] rounded-lg focus:outline-none focus:border-[#A855F7] transition"
+                    />
+                  </div>
+                </div>
+
+                {rangeError && (
+                  <p className="text-[11px] text-[#FF5252] font-medium">{rangeError}</p>
+                )}
+
+                <p className="text-[10.5px] text-[#9CA3AF]/80">
+                  Todos os dias entre o início e o fim serão marcados automaticamente como{' '}
+                  <strong className="text-[#F5F7FA]">{SHIFT_LABELS[pendingStatus].label} ({SHIFT_LABELS[pendingStatus].code})</strong>.
+                </p>
+              </div>
+            )}
 
             {/* CAMPO DE OBSERVAÇÃO / JUSTIFICATIVA */}
             <div className="space-y-1.5 pt-1">
@@ -536,24 +760,43 @@ export default function ScheduleGrid({
               </label>
               <input
                 type="text"
-                placeholder="Ex: Atestado Dr. Silva, Férias regulamentares..."
+                placeholder="Ex: Atestado Dr. Silva, Férias regulamentares, INSS..."
                 value={cellNotes}
                 onChange={(e) => setCellNotes(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-[#11161D] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#252B35]/80 rounded-xl focus:outline-none focus:border-[#E31B23] transition"
               />
               <p className="text-[10.5px] text-[#9CA3AF]/70">
-                Selecione um dos botões acima para aplicar a alteração com esta observação.
+                {pendingStatus && isAbsenceStatus(pendingStatus)
+                  ? 'Defina as datas acima e clique em "Aplicar Período" para salvar.'
+                  : 'Clique em Trabalho, Folga ou Folga Domingo para aplicar no dia, ou escolha Férias / Atestado / Afastamento para definir o período.'}
               </p>
             </div>
 
-            <div className="flex items-center justify-end pt-2">
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setSelectedCell(null)}
+                disabled={isUpdating}
+                onClick={() => {
+                  setSelectedCell(null);
+                  setPendingStatus(null);
+                  setRangeError(null);
+                }}
                 className="px-4 py-2 text-xs font-medium text-[#9CA3AF] hover:text-[#F5F7FA] hover:bg-[#11161D] rounded-lg transition"
               >
                 Cancelar
               </button>
+              {pendingStatus && isAbsenceStatus(pendingStatus) && (
+                <button
+                  type="button"
+                  disabled={isUpdating}
+                  onClick={handleApplyRangeStatus}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#E31B23] hover:bg-[#B91C1C] rounded-lg transition shadow-sm disabled:opacity-50"
+                >
+                  {isUpdating
+                    ? 'Aplicando...'
+                    : `Aplicar ${SHIFT_LABELS[pendingStatus].label}`}
+                </button>
+              )}
             </div>
           </div>
         </div>

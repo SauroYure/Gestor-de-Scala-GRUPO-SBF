@@ -236,6 +236,13 @@ body {
     border-color: #c084fc !important;
   }
 
+  button.shift-badge-AFASTAMENTO {
+    background: #fae8ff !important;
+    color: #86198f !important;
+    border-color: #d946ef !important;
+    font-weight: 800 !important;
+  }
+
   tfoot tr {
     background: #f3f4f6 !important;
     font-weight: bold !important;

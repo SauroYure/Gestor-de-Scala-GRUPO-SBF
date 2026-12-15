@@ -272,7 +272,7 @@ export async function PUT(request: NextRequest) {
       const empExistingLeaves = existingMonthShifts.filter(
         (s) =>
           s.employeeId === updated.id &&
-          (s.status === 'FERIAS' || s.status === 'ATESTADO')
+          (s.status === 'FERIAS' || s.status === 'ATESTADO' || s.status === 'AFASTAMENTO')
       );
       updatedShifts = generateCLTSchedule({
         year: targetYear,
@@ -290,7 +290,7 @@ export async function PUT(request: NextRequest) {
       const empNextLeaves = existingNextShifts.filter(
         (s) =>
           s.employeeId === updated.id &&
-          (s.status === 'FERIAS' || s.status === 'ATESTADO')
+          (s.status === 'FERIAS' || s.status === 'ATESTADO' || s.status === 'AFASTAMENTO')
       );
       const nextMonthShifts = generateCLTSchedule({
         year: nextYear,

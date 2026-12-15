@@ -1,9 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getShiftsForMonth, getEmployees, saveOrUpdateShift } from '@/lib/dbService';
+import { getShiftsForMonth, getEmployees, saveOrUpdateShift, saveBatchShifts } from '@/lib/dbService';
 import { validateCLTCompliance } from '@/lib/cltValidator';
-import { ShiftStatus } from '@/lib/types';
+import { ShiftEntry, ShiftStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
 import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function expandDateRange(startDate: string, endDate: string): string[] {
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const startUtc = Date.UTC(sy, sm - 1, sd);
+  const endUtc = Date.UTC(ey, em - 1, ed);
+  const dates: string[] = [];
+  const DAY_MS = 86400000;
+  const maxDays = 366;
+  for (let ts = startUtc, count = 0; ts <= endUtc && count < maxDays; ts += DAY_MS, count++) {
+    const dt = new Date(ts);
+    const yyyy = dt.getUTCFullYear();
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getUTCDate()).padStart(2, '0');
+    dates.push(`${yyyy}-${mm}-${dd}`);
+  }
+  return dates;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -65,17 +85,56 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { employeeId, date, status, notes, year, month, storeId, departmentId } = body;
+    const {
+      employeeId,
+      date,
+      startDate,
+      endDate,
+      status,
+      notes,
+      year,
+      month,
+      storeId,
+      departmentId
+    } = body;
 
-    if (!employeeId || !date || !status) {
+    const effectiveStart = typeof startDate === 'string' && ISO_DATE_RE.test(startDate) ? startDate : date;
+    const effectiveEnd = typeof endDate === 'string' && ISO_DATE_RE.test(endDate) ? endDate : effectiveStart;
+
+    if (!employeeId || !effectiveStart || !status) {
       return NextResponse.json(
         { error: 'Parâmetros employeeId, date e status são obrigatórios' },
         { status: 400 }
       );
     }
 
-    const monthKey = String(date).slice(0, 7);
-    await ensureCloudHydrated({ targetMonth: monthKey, force: true });
+    if (!ISO_DATE_RE.test(String(effectiveStart)) || !ISO_DATE_RE.test(String(effectiveEnd))) {
+      return NextResponse.json(
+        { error: 'Formato de data inválido. Use AAAA-MM-DD.' },
+        { status: 400 }
+      );
+    }
+
+    if (String(effectiveEnd) < String(effectiveStart)) {
+      return NextResponse.json(
+        { error: 'A data de fim não pode ser anterior à data de início.' },
+        { status: 400 }
+      );
+    }
+
+    const datesToUpdate = expandDateRange(String(effectiveStart), String(effectiveEnd));
+    if (datesToUpdate.length === 0) {
+      return NextResponse.json(
+        { error: 'Período de datas inválido.' },
+        { status: 400 }
+      );
+    }
+
+    const shiftMonths = Array.from(new Set(datesToUpdate.map((d) => d.slice(0, 7))));
+    await ensureCloudHydrated({ targetMonth: shiftMonths[0], force: true });
+    for (let i = 1; i < shiftMonths.length; i++) {
+      await ensureCloudHydrated({ targetMonth: shiftMonths[i] });
+    }
 
     const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId);
 
@@ -90,14 +149,27 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const updatedShift = await saveOrUpdateShift(
-      employeeId,
-      date,
-      status as ShiftStatus,
-      notes
-    );
+    let updatedShifts: ShiftEntry[] = [];
+    if (datesToUpdate.length === 1) {
+      const updatedShift = await saveOrUpdateShift(
+        employeeId,
+        datesToUpdate[0],
+        status as ShiftStatus,
+        notes
+      );
+      updatedShifts = [updatedShift];
+    } else {
+      const batchEntries: ShiftEntry[] = datesToUpdate.map((d) => ({
+        employeeId,
+        date: d,
+        status: status as ShiftStatus,
+        notes: notes ?? null
+      }));
+      await saveBatchShifts(batchEntries);
+      updatedShifts = batchEntries;
+    }
 
-    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths });
 
     let complianceReport = null;
     if (year && month) {
@@ -110,7 +182,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      shift: updatedShift,
+      shift: updatedShifts[0],
+      updatedShifts,
       complianceReport,
       cloudSaved
     });

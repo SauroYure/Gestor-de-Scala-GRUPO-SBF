@@ -764,13 +764,13 @@ export async function saveOrUpdateShift(
           }
         },
         update: {
-          status: status as PrismaShiftStatus,
+          status: status as unknown as PrismaShiftStatus,
           notes
         },
         create: {
           employeeId,
           date: dateObj,
-          status: status as PrismaShiftStatus,
+          status: status as unknown as PrismaShiftStatus,
           notes
         }
       });
@@ -822,13 +822,13 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
             }
           },
           update: {
-            status: shift.status as PrismaShiftStatus,
+            status: shift.status as unknown as PrismaShiftStatus,
             notes: shift.notes
           },
           create: {
             employeeId: shift.employeeId,
             date: dateObj,
-            status: shift.status as PrismaShiftStatus,
+            status: shift.status as unknown as PrismaShiftStatus,
             notes: shift.notes
           }
         });
