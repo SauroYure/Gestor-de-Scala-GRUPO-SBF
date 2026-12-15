@@ -12,7 +12,7 @@ import {
   parseISO
 } from 'date-fns';
 import { authFetch } from '@/lib/apiClient';
-import { CLTComplianceReport, ShiftEntry } from '@/lib/types';
+import { CLTComplianceReport, EmployeeInfo, ShiftEntry } from '@/lib/types';
 
 interface CopyWeekModalProps {
   isOpen: boolean;
@@ -22,6 +22,8 @@ interface CopyWeekModalProps {
   storeId: string;
   departmentId?: string;
   departmentName?: string;
+  employees?: EmployeeInfo[];
+  shifts?: ShiftEntry[];
   onCopied: (shifts: ShiftEntry[], complianceReport: CLTComplianceReport, message: string) => void;
 }
 
@@ -33,6 +35,8 @@ export default function CopyWeekModal({
   storeId,
   departmentId,
   departmentName,
+  employees,
+  shifts,
   onCopied
 }: CopyWeekModalProps) {
   const weeks = useMemo(() => {
@@ -122,7 +126,9 @@ export default function CopyWeekModal({
           departmentId: departmentId || undefined,
           sourceWeekIndex,
           targetWeekIndices: targets,
-          copyScope
+          copyScope,
+          clientEmployees: employees,
+          clientShifts: shifts
         })
       });
       const data = await res.json();

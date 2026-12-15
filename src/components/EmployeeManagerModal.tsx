@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { EmployeeInfo, DepartmentInfo, StoreInfo, ScheduleRegime, ShiftEntry } from '@/lib/types';
+import { EmployeeInfo, DepartmentInfo, StoreInfo, ScheduleRegime, ShiftEntry, isAbsenceStatus } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
 import {
   UserPlus,
@@ -31,9 +31,14 @@ interface EmployeeManagerModalProps {
   isSuperAdmin?: boolean;
   departments?: DepartmentInfo[];
   employees: EmployeeInfo[];
+  existingShifts?: ShiftEntry[];
   employeeToEdit?: EmployeeInfo | null;
   onEmployeeAddedOrRemoved: () => Promise<void>;
-  onEmployeeSaved?: (employee: EmployeeInfo, updatedShifts?: ShiftEntry[]) => void;
+  onEmployeeSaved?: (
+    employee: EmployeeInfo,
+    updatedShifts?: ShiftEntry[],
+    nextMonth?: { year: number; month: number; shifts: ShiftEntry[] }
+  ) => void;
   onEmployeeDeleted?: (employeeId: string) => void;
 }
 
@@ -72,7 +77,7 @@ const SHIFT_PRESETS = [
     entry: '08:50',
     breakT: '13:00 - 14:00',
     exit: '18:05',
-    desc: '5x2 Estoque e Visual Merchandising'
+    desc: '5x2 Estoque e Visual Merchandising' 
   },
   {
     label: 'Abertura Autosserviço (09:50 às 19:05)',
@@ -108,6 +113,7 @@ export default function EmployeeManagerModal({
   isSuperAdmin = false,
   departments = [],
   employees,
+  existingShifts = [],
   employeeToEdit,
   onEmployeeAddedOrRemoved,
   onEmployeeSaved,
@@ -223,6 +229,9 @@ export default function EmployeeManagerModal({
     try {
       if (editingId) {
         // MODO EDIÇÃO (PUT)
+        const existingLeaves = existingShifts.filter(
+          (s) => s.employeeId === editingId && isAbsenceStatus(s.status)
+        );
         const res = await authFetch('/api/employees', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -241,7 +250,8 @@ export default function EmployeeManagerModal({
             secondPreferredWeekdayOff,
             year,
             month,
-            applyToSchedule: applyToMonthSchedule
+            applyToSchedule: applyToMonthSchedule,
+            existingLeaves
           })
         });
 
@@ -254,7 +264,11 @@ export default function EmployeeManagerModal({
               : `Colaborador "${data.employee.name}" atualizado com sucesso no regime 5x2!`
           );
           if (onEmployeeSaved && data.employee) {
-            onEmployeeSaved(data.employee, data.updatedShifts);
+            const nextMonthPayload =
+              Array.isArray(data.nextMonthShifts) && data.nextMonthShifts.length > 0 && data.nextYear && data.nextMonth
+                ? { year: data.nextYear, month: data.nextMonth, shifts: data.nextMonthShifts }
+                : undefined;
+            onEmployeeSaved(data.employee, data.updatedShifts, nextMonthPayload);
           } else {
             await onEmployeeAddedOrRemoved();
           }
@@ -290,7 +304,11 @@ export default function EmployeeManagerModal({
           setSuccessMessage(`Colaborador "${data.employee.name}" cadastrado e escala 5x2 gerada automaticamente!`);
           resetForm();
           if (onEmployeeSaved && data.employee) {
-            onEmployeeSaved(data.employee, data.updatedShifts);
+            const nextMonthPayload =
+              Array.isArray(data.nextMonthShifts) && data.nextMonthShifts.length > 0 && data.nextYear && data.nextMonth
+                ? { year: data.nextYear, month: data.nextMonth, shifts: data.nextMonthShifts }
+                : undefined;
+            onEmployeeSaved(data.employee, data.updatedShifts, nextMonthPayload);
           } else {
             await onEmployeeAddedOrRemoved();
           }

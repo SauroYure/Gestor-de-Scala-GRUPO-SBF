@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDepartments, createDepartment, updateDepartment } from '@/lib/dbService';
+import { getDepartments, createDepartment, updateDepartment, getEmployees } from '@/lib/dbService';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,12 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const storeId = resolveAuthorizedStoreId(auth.user, searchParams.get('storeId'));
     const departments = await getDepartments(storeId);
-    return NextResponse.json({ departments });
+    const res = NextResponse.json({
+      departments,
+      cloudPersistent: getCloudSyncStatus().available
+    });
+    res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res;
   } catch (error) {
     console.error('Erro na rota GET /api/departments:', error);
     return NextResponse.json(
@@ -96,9 +101,9 @@ export async function PUT(request: NextRequest) {
 
     // Verificar isolamento de loja para usuários de filial
     if (auth.user.role !== 'SUPER_ADMIN') {
-      const storeDepts = await getDepartments(auth.user.storeId || undefined);
-      const belongs = storeDepts.some((d) => d.id === String(id));
-      if (!belongs) {
+      const allDepts = await getDepartments();
+      const targetDept = allDepts.find((d) => d.id === String(id));
+      if (targetDept && targetDept.storeId && targetDept.storeId !== auth.user.storeId) {
         return NextResponse.json(
           { error: 'Você só pode gerenciar times da sua própria loja.' },
           { status: 403 }
@@ -106,7 +111,7 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    const updated = await updateDepartment(
+    let updated = await updateDepartment(
       String(id),
       {
         name: name !== undefined ? String(name) : undefined,
@@ -124,13 +129,29 @@ export async function PUT(request: NextRequest) {
       }
     );
 
+    if (!updated && name && body.storeId) {
+      const authorizedStoreId = resolveAuthorizedStoreId(auth.user, String(body.storeId));
+      if (authorizedStoreId) {
+        updated = await createDepartment({
+          id: String(id),
+          name: String(name).trim(),
+          storeId: authorizedStoreId,
+          leaderName: leaderName ? String(leaderName).trim() : null,
+          defaultEntryTime: defaultEntryTime ? String(defaultEntryTime).trim() : null,
+          defaultBreakTime: defaultBreakTime ? String(defaultBreakTime).trim() : null,
+          defaultExitTime: defaultExitTime ? String(defaultExitTime).trim() : null
+        });
+      }
+    }
+
     if (!updated) {
       return NextResponse.json({ error: 'Time / setor não encontrado.' }, { status: 404 });
     }
 
     await syncCloudAfterWrite({ syncCore: true });
+    const updatedEmployees = updated.storeId ? await getEmployees(updated.storeId) : [];
 
-    return NextResponse.json({ success: true, department: updated });
+    return NextResponse.json({ success: true, department: updated, updatedEmployees });
   } catch (error) {
     console.error('Erro na rota PUT /api/departments:', error);
     return NextResponse.json(

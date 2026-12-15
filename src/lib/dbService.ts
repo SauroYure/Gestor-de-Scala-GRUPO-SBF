@@ -247,6 +247,7 @@ export async function getDepartments(storeId?: string): Promise<DepartmentInfo[]
 }
 
 export async function createDepartment(data: {
+  id?: string;
   name: string;
   storeId: string;
   leaderName?: string | null;
@@ -255,7 +256,7 @@ export async function createDepartment(data: {
   defaultExitTime?: string | null;
 }): Promise<DepartmentInfo> {
   const newDept: DepartmentInfo = {
-    id: `dept-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: data.id || `dept-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     name: data.name.trim(),
     storeId: data.storeId,
     leaderName: data.leaderName?.trim() || null,
@@ -447,6 +448,7 @@ export async function getEmployees(storeId?: string, departmentId?: string): Pro
 }
 
 export async function createEmployee(data: {
+  id?: string;
   name: string;
   matricula: string;
   role?: string | null;
@@ -519,7 +521,7 @@ export async function createEmployee(data: {
 
   const emps = getPersistedEmployees();
   const newEmp: EmployeeInfo = {
-    id: `emp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: data.id || `emp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     matricula: data.matricula,
     name: data.name,
     role: data.role || null,

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getEmployees, getShiftsForMonth, saveBatchShifts } from '@/lib/dbService';
 import { copyWeekSchedule } from '@/lib/scheduleEngine';
 import { validateCLTCompliance } from '@/lib/cltValidator';
+import { EmployeeInfo, ShiftEntry } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,20 @@ export async function POST(request: NextRequest) {
       : undefined;
     const copyScope: 'full' | 'weekdays' = body.copyScope === 'weekdays' ? 'weekdays' : 'full';
 
-    const employees = await getEmployees(storeId, departmentId);
+    const serverEmployees = await getEmployees(storeId, departmentId);
+    const hasCloud = getCloudSyncStatus().available;
+    const clientEmployees: EmployeeInfo[] =
+      !hasCloud && Array.isArray(body.clientEmployees) && body.clientEmployees.length > 0
+        ? body.clientEmployees.filter(
+            (e: any) =>
+              e &&
+              e.id &&
+              (!storeId || !e.storeId || e.storeId === storeId) &&
+              (!departmentId || e.departmentId === departmentId)
+          )
+        : [];
+    const employees = clientEmployees.length > 0 ? clientEmployees : serverEmployees;
+
     if (employees.length === 0) {
       return NextResponse.json(
         { error: 'Nenhum colaborador encontrado para copiar a semana.' },
@@ -34,7 +48,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existingShifts = await getShiftsForMonth(year, month, storeId, departmentId);
+    const serverExistingShifts = await getShiftsForMonth(year, month, storeId, departmentId);
+    const existingByKey = new Map<string, ShiftEntry>();
+    for (const s of serverExistingShifts) {
+      existingByKey.set(`${s.employeeId}_${s.date}`, s);
+    }
+    if (!hasCloud && Array.isArray(body.clientShifts)) {
+      const empIdSet = new Set(employees.map((e) => e.id));
+      for (const s of body.clientShifts as ShiftEntry[]) {
+        if (!s?.employeeId || !s?.date || !empIdSet.has(s.employeeId)) continue;
+        existingByKey.set(`${s.employeeId}_${s.date}`, s);
+      }
+    }
+    const existingShifts = Array.from(existingByKey.values());
 
     const updatedShifts = copyWeekSchedule({
       year,

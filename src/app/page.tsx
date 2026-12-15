@@ -27,8 +27,16 @@ import {
   mergeShiftsWithLocalOverrides,
   replaceLocalEmployeeShifts,
   saveLocalEmployeeOverride,
+  saveLocalEmployeesBatch,
   markLocalEmployeeDeleted,
-  mergeEmployeesWithLocalOverrides
+  mergeEmployeesWithLocalOverrides,
+  saveLocalDepartmentOverride,
+  saveLocalDepartmentsBatch,
+  mergeDepartmentsWithLocalOverrides,
+  saveLocalStoreOverride,
+  mergeStoresWithLocalOverrides,
+  saveLocalViewState,
+  loadLocalViewState
 } from '@/lib/localShiftStore';
 import {
   Calendar,
@@ -94,9 +102,22 @@ export default function HomePage() {
         if (res.ok && active) {
           const data = await res.json();
           if (data.authenticated && data.user) {
-            setCurrentUser(data.user);
-            if (data.user.role === 'STORE_USER' && data.user.storeId) {
-              setSelectedStoreId(data.user.storeId);
+            const user: AuthUser = data.user;
+            const savedView = loadLocalViewState(user.email);
+            if (savedView?.year && savedView.year >= 2020 && savedView.year <= 2100) {
+              setSelectedYear(savedView.year);
+            }
+            if (savedView?.month && savedView.month >= 1 && savedView.month <= 12) {
+              setSelectedMonth(savedView.month);
+            }
+            if (savedView?.departmentId) {
+              setSelectedDeptId(savedView.departmentId);
+            }
+            setCurrentUser(user);
+            if (user.role === 'STORE_USER' && user.storeId) {
+              setSelectedStoreId(user.storeId);
+            } else if (savedView?.storeId) {
+              setSelectedStoreId(savedView.storeId);
             }
           }
         }
@@ -113,14 +134,22 @@ export default function HomePage() {
 
   const handleLoginSuccess = (user: AuthUser) => {
     setSessionNotice(null);
+    const savedView = loadLocalViewState(user.email);
     setCurrentUser(user);
-    setSelectedDeptId('');
     setSearchQuery('');
     setFeedbackMessage(null);
+    if (savedView?.year && savedView.year >= 2020 && savedView.year <= 2100) {
+      setSelectedYear(savedView.year);
+    }
+    if (savedView?.month && savedView.month >= 1 && savedView.month <= 12) {
+      setSelectedMonth(savedView.month);
+    }
     if (user.role === 'STORE_USER' && user.storeId) {
       setSelectedStoreId(user.storeId);
+      setSelectedDeptId(savedView?.departmentId || '');
     } else {
-      setSelectedStoreId('');
+      setSelectedStoreId(savedView?.storeId || '');
+      setSelectedDeptId(savedView?.departmentId || '');
     }
   };
 
@@ -160,6 +189,17 @@ export default function HomePage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Salvar automaticamente o contexto ativo (loja, time, mês e ano) para manter tudo igual ao recarregar (F5)
+  useEffect(() => {
+    if (!currentUser || !selectedStoreId) return;
+    saveLocalViewState(currentUser.email, {
+      storeId: selectedStoreId,
+      departmentId: selectedDeptId,
+      year: selectedYear,
+      month: selectedMonth
+    });
+  }, [currentUser, selectedStoreId, selectedDeptId, selectedYear, selectedMonth]);
+
   // Loja Ativa Selecionada
   const activeStore = useMemo(() => {
     return stores.find((s) => s.id === selectedStoreId) || stores[0] || null;
@@ -185,12 +225,18 @@ export default function HomePage() {
       }
       if (res.ok) {
         const data = await res.json();
-        const storeList: StoreInfo[] = data.stores || [];
+        const serverStores: StoreInfo[] = data.stores || [];
+        const storeList: StoreInfo[] =
+          data.cloudPersistent || currentUser.role !== 'SUPER_ADMIN'
+            ? serverStores
+            : mergeStoresWithLocalOverrides(serverStores);
         setStores(storeList);
         if (currentUser.role === 'STORE_USER' && currentUser.storeId) {
           setSelectedStoreId(currentUser.storeId);
         } else if (storeList.length > 0) {
-          setSelectedStoreId((prev) => prev || storeList[0].id);
+          setSelectedStoreId((prev) =>
+            prev && storeList.some((s) => s.id === prev) ? prev : storeList[0].id
+          );
         } else {
           setIsLoading(false);
         }
@@ -225,7 +271,15 @@ export default function HomePage() {
       }
       if (res.ok) {
         const data = await res.json();
-        setDepartments(data.departments || []);
+        const serverDepts: DepartmentInfo[] = data.departments || [];
+        const resolvedDepts =
+          data.cloudPersistent || !storeId
+            ? serverDepts
+            : mergeDepartmentsWithLocalOverrides(storeId, serverDepts);
+        setDepartments(resolvedDepts);
+        setSelectedDeptId((prev) =>
+          prev && resolvedDepts.length > 0 && !resolvedDepts.some((d) => d.id === prev) ? '' : prev
+        );
       }
     } catch (err) {
       console.error('Erro ao carregar departamentos:', err);
@@ -344,7 +398,9 @@ export default function HomePage() {
           year: selectedYear,
           month: selectedMonth,
           storeId: selectedStoreId || undefined,
-          departmentId: selectedDeptId || undefined
+          departmentId: selectedDeptId || undefined,
+          clientEmployees: employees,
+          clientShifts: shifts
         })
       });
 
@@ -1387,9 +1443,10 @@ export default function HomePage() {
         isSuperAdmin={isSuperAdmin}
         departments={departments}
         employees={employees}
+        existingShifts={shifts}
         employeeToEdit={employeeToEdit}
         onEmployeeAddedOrRemoved={loadScheduleData}
-        onEmployeeSaved={(savedEmp, updatedShifts) => {
+        onEmployeeSaved={(savedEmp, updatedShifts, nextMonth) => {
           const targetStore = savedEmp.storeId || selectedStoreId;
           if (targetStore) {
             saveLocalEmployeeOverride(targetStore, savedEmp);
@@ -1425,6 +1482,16 @@ export default function HomePage() {
             ]);
           }
 
+          if (nextMonth && targetStore && Array.isArray(nextMonth.shifts) && nextMonth.shifts.length > 0) {
+            replaceLocalEmployeeShifts(
+              targetStore,
+              nextMonth.year,
+              nextMonth.month,
+              savedEmp.id,
+              nextMonth.shifts
+            );
+          }
+
           setFeedbackMessage({
             type: 'success',
             text:
@@ -1453,7 +1520,24 @@ export default function HomePage() {
         departments={departments}
         allStoreEmployees={allStoreEmployees}
         initialDepartmentId={selectedDeptId || undefined}
-        onUpdated={async (selectDeptId) => {
+        onUpdated={async (selectDeptId, savedDept, updatedEmps) => {
+          if (selectedStoreId && savedDept) {
+            saveLocalDepartmentOverride(selectedStoreId, savedDept);
+            setDepartments((prev) => {
+              const exists = prev.some((d) => d.id === savedDept.id);
+              return exists
+                ? prev.map((d) => (d.id === savedDept.id ? savedDept : d))
+                : [...prev, savedDept];
+            });
+          }
+          if (selectedStoreId && Array.isArray(updatedEmps) && updatedEmps.length > 0) {
+            saveLocalEmployeesBatch(selectedStoreId, updatedEmps);
+            setAllStoreEmployees(updatedEmps);
+            const activeDept = selectDeptId ?? selectedDeptId;
+            setEmployees(
+              activeDept ? updatedEmps.filter((e) => e.departmentId === activeDept) : updatedEmps
+            );
+          }
           await loadDepartments(selectedStoreId);
           if (selectDeptId) {
             setSelectedDeptId(selectDeptId);
@@ -1473,7 +1557,16 @@ export default function HomePage() {
             setSelectedStoreId(storeId);
             setSelectedDeptId('');
           }}
-          onStoreCreated={async () => {
+          onStoreCreated={async (createdStore, createdDepts) => {
+            if (createdStore) {
+              saveLocalStoreOverride(createdStore);
+              setStores((prev) =>
+                prev.some((s) => s.id === createdStore.id) ? prev : [...prev, createdStore]
+              );
+              if (Array.isArray(createdDepts) && createdDepts.length > 0) {
+                saveLocalDepartmentsBatch(createdStore.id, createdDepts);
+              }
+            }
             await loadStores();
           }}
         />
@@ -1488,6 +1581,8 @@ export default function HomePage() {
         storeId={selectedStoreId}
         departmentId={selectedDeptId || undefined}
         departmentName={activeDepartment?.name}
+        employees={employees}
+        shifts={shifts}
         onCopied={(newShifts, newReport, msg) => {
           setShifts(newShifts);
           if (selectedStoreId) {

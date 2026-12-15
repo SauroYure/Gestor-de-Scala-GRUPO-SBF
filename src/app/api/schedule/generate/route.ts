@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getEmployees, getShiftsForMonth, saveBatchShifts } from '@/lib/dbService';
 import { generateCLTSchedule } from '@/lib/scheduleEngine';
 import { validateCLTCompliance } from '@/lib/cltValidator';
+import { EmployeeInfo, ShiftEntry, isAbsenceStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,20 @@ export async function POST(request: NextRequest) {
     const storeId = resolveAuthorizedStoreId(auth.user, body.storeId);
     const departmentId = body.departmentId || undefined;
 
-    const employees = await getEmployees(storeId, departmentId);
+    const serverEmployees = await getEmployees(storeId, departmentId);
+    const hasCloud = getCloudSyncStatus().available;
+    const clientEmployees: EmployeeInfo[] =
+      !hasCloud && Array.isArray(body.clientEmployees) && body.clientEmployees.length > 0
+        ? body.clientEmployees.filter(
+            (e: any) =>
+              e &&
+              e.id &&
+              (!storeId || !e.storeId || e.storeId === storeId) &&
+              (!departmentId || e.departmentId === departmentId)
+          )
+        : [];
+    const employees = clientEmployees.length > 0 ? clientEmployees : serverEmployees;
+
     if (employees.length === 0) {
       return NextResponse.json(
         { error: 'Nenhum colaborador encontrado para gerar a escala nesta filial/setor' },
@@ -29,8 +43,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar turnos existentes para preservar FÉRIAS ou ATESTADO já agendados
-    const existingShifts = await getShiftsForMonth(year, month, storeId, departmentId);
+    // Buscar turnos existentes para preservar FÉRIAS, ATESTADO ou AFASTAMENTO já agendados
+    const serverExistingShifts = await getShiftsForMonth(year, month, storeId, departmentId);
+    const existingByKey = new Map<string, ShiftEntry>();
+    for (const s of serverExistingShifts) {
+      existingByKey.set(`${s.employeeId}_${s.date}`, s);
+    }
+    if (!hasCloud && Array.isArray(body.clientShifts)) {
+      const empIdSet = new Set(employees.map((e) => e.id));
+      for (const s of body.clientShifts as ShiftEntry[]) {
+        if (!s?.employeeId || !s?.date || !empIdSet.has(s.employeeId)) continue;
+        if (isAbsenceStatus(s.status)) {
+          existingByKey.set(`${s.employeeId}_${s.date}`, s);
+        }
+      }
+    }
+    const existingShifts = Array.from(existingByKey.values());
 
     // Gerar escala 100% aderente à CLT 5x2
     const generatedShifts = generateCLTSchedule({

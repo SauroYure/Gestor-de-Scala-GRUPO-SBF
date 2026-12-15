@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { StoreInfo } from '@/lib/types';
+import { DepartmentInfo, StoreInfo } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
 import {
   Building2,
@@ -21,7 +21,7 @@ interface StoreSelectorModalProps {
   stores: StoreInfo[];
   selectedStoreId: string;
   onSelectStore: (storeId: string) => void;
-  onStoreCreated: () => Promise<void>;
+  onStoreCreated: (store?: StoreInfo, departments?: DepartmentInfo[]) => Promise<void> | void;
 }
 
 const BRANDS = ['Centauro', 'Nike', 'Adidas', 'Fisia', 'Grupo SBF'] as const;
@@ -87,7 +87,7 @@ export default function StoreSelectorModal({
         setCity('');
         setAccessEmail('');
         setAccessPassword('');
-        await onStoreCreated();
+        await onStoreCreated(data.store, data.departments);
         onSelectStore(data.store.id);
         setTimeout(() => {
           setActiveTab('list');

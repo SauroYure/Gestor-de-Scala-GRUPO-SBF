@@ -139,9 +139,9 @@ export async function POST(request: NextRequest) {
     const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId);
 
     if (auth.user.role !== 'SUPER_ADMIN') {
-      const storeEmployees = await getEmployees(authorizedStoreId);
-      const belongsToStore = storeEmployees.some((e) => e.id === employeeId);
-      if (!belongsToStore) {
+      const allEmployees = await getEmployees();
+      const targetEmp = allEmployees.find((e) => e.id === employeeId);
+      if (targetEmp && targetEmp.storeId && targetEmp.storeId !== authorizedStoreId) {
         return NextResponse.json(
           { error: 'Você só pode alterar turnos de colaboradores da sua própria loja.' },
           { status: 403 }

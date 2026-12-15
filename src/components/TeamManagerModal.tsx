@@ -24,7 +24,11 @@ interface TeamManagerModalProps {
   departments: DepartmentInfo[];
   allStoreEmployees: EmployeeInfo[];
   initialDepartmentId?: string;
-  onUpdated: (selectDeptId?: string) => Promise<void>;
+  onUpdated: (
+    selectDeptId?: string,
+    savedDept?: DepartmentInfo,
+    updatedEmployees?: EmployeeInfo[]
+  ) => Promise<void> | void;
 }
 
 export default function TeamManagerModal({
@@ -106,6 +110,7 @@ export default function TeamManagerModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: editingDeptId,
+          storeId,
           name: editName.trim(),
           leaderName: editLeader.trim() || null,
           defaultEntryTime: editEntry.trim() || null,
@@ -117,11 +122,35 @@ export default function TeamManagerModal({
       });
       const data = await res.json();
       if (res.ok) {
+        const savedDept: DepartmentInfo = data.department;
+        const memberSet = new Set(selectedMemberIds);
+        const fallbackDept = departments.find((d) => d.id !== savedDept.id);
+        const mergedUpdatedEmps: EmployeeInfo[] = allStoreEmployees.map((emp) => {
+          if (memberSet.has(emp.id)) {
+            return {
+              ...emp,
+              departmentId: savedDept.id,
+              departmentName: savedDept.name,
+              entryTime: applyHoursToMembers && savedDept.defaultEntryTime ? savedDept.defaultEntryTime : emp.entryTime,
+              breakTime: applyHoursToMembers && savedDept.defaultBreakTime ? savedDept.defaultBreakTime : emp.breakTime,
+              exitTime: applyHoursToMembers && savedDept.defaultExitTime ? savedDept.defaultExitTime : emp.exitTime
+            };
+          }
+          if (emp.departmentId === savedDept.id && fallbackDept) {
+            return {
+              ...emp,
+              departmentId: fallbackDept.id,
+              departmentName: fallbackDept.name
+            };
+          }
+          return emp;
+        });
+
         setFeedback({
           type: 'success',
-          text: `Time "${data.department.name}" salvo com ${selectedMemberIds.length} colaborador(es)!`
+          text: `Time "${savedDept.name}" salvo com ${selectedMemberIds.length} colaborador(es)!`
         });
-        await onUpdated(editingDeptId);
+        await onUpdated(savedDept.id, savedDept, mergedUpdatedEmps);
       } else {
         setFeedback({ type: 'error', text: data.error || 'Erro ao salvar time.' });
       }
@@ -161,7 +190,7 @@ export default function TeamManagerModal({
         });
         setNewName('');
         setNewLeader('');
-        await onUpdated(data.department.id);
+        await onUpdated(data.department.id, data.department);
         setActiveTab('manage');
         loadDeptIntoForm(data.department);
       } else {

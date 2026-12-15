@@ -8,6 +8,7 @@ import {
   saveBatchShifts
 } from '@/lib/dbService';
 import { generateCLTSchedule } from '@/lib/scheduleEngine';
+import { ShiftEntry, isAbsenceStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
 import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
 
@@ -98,12 +99,27 @@ export async function POST(request: NextRequest) {
       existingShifts: []
     });
     await saveBatchShifts(employeeShifts);
-    await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey] });
+
+    const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
+    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
+    const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+    const nextMonthShifts = generateCLTSchedule({
+      year: nextYear,
+      month: nextMonth,
+      employees: [employee],
+      existingShifts: []
+    });
+    await saveBatchShifts(nextMonthShifts);
+
+    await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey] });
 
     return NextResponse.json({
       success: true,
       employee,
-      updatedShifts: employeeShifts
+      updatedShifts: employeeShifts,
+      nextMonthShifts,
+      nextYear,
+      nextMonth
     });
   } catch (error) {
     console.error('Erro na rota POST /api/employees:', error);
@@ -125,9 +141,9 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (auth.user.role !== 'SUPER_ADMIN') {
-      const storeEmployees = await getEmployees(auth.user.storeId || undefined);
-      const belongsToStore = storeEmployees.some((e) => e.id === id);
-      if (!belongsToStore) {
+      const allEmployees = await getEmployees();
+      const targetEmp = allEmployees.find((e) => e.id === id);
+      if (targetEmp && targetEmp.storeId && targetEmp.storeId !== auth.user.storeId) {
         return NextResponse.json(
           { error: 'Você só pode remover colaboradores da sua própria loja.' },
           { status: 403 }
@@ -177,12 +193,15 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const storeEmployeesForCheck = await getEmployees(
-      auth.user.role === 'SUPER_ADMIN' ? undefined : auth.user.storeId || undefined
-    );
-    const previousEmp = storeEmployeesForCheck.find((e) => e.id === String(id));
+    const allEmpsForCheck = await getEmployees();
+    const existingEmp = allEmpsForCheck.find((e) => e.id === String(id));
 
-    if (auth.user.role !== 'SUPER_ADMIN' && !previousEmp) {
+    if (
+      auth.user.role !== 'SUPER_ADMIN' &&
+      existingEmp &&
+      existingEmp.storeId &&
+      existingEmp.storeId !== auth.user.storeId
+    ) {
       return NextResponse.json(
         { error: 'Você só pode editar colaboradores da sua própria loja.' },
         { status: 403 }
@@ -232,6 +251,7 @@ export async function PUT(request: NextRequest) {
           ? parseInt(String(secondPreferredWeekdayOff), 10)
           : null;
       updated = await createEmployee({
+        id: String(id),
         name: String(name).trim(),
         matricula: String(matricula).trim().toUpperCase(),
         role: role ? String(role).trim() : null,
@@ -256,11 +276,21 @@ export async function PUT(request: NextRequest) {
 
     const shouldApplyToSchedule = applyToSchedule !== false;
 
-    let updatedShifts = undefined;
+    let updatedShifts: ShiftEntry[] | undefined = undefined;
+    let nextMonthShifts: ShiftEntry[] | undefined = undefined;
     const now = new Date();
     const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
     const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
     const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+    const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
+    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
+    const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+
+    const clientLeaves: ShiftEntry[] = Array.isArray(body.existingLeaves)
+      ? body.existingLeaves.filter(
+          (s: any) => s && s.employeeId === updated!.id && s.date && isAbsenceStatus(s.status)
+        )
+      : [];
 
     if (shouldApplyToSchedule) {
       await ensureCloudHydrated({ targetMonth: monthKey, force: true });
@@ -269,34 +299,45 @@ export async function PUT(request: NextRequest) {
         targetMonth,
         updated.storeId
       );
-      const empExistingLeaves = existingMonthShifts.filter(
-        (s) =>
-          s.employeeId === updated.id &&
-          (s.status === 'FERIAS' || s.status === 'ATESTADO' || s.status === 'AFASTAMENTO')
-      );
+      const leaveByDate = new Map<string, ShiftEntry>();
+      for (const s of existingMonthShifts) {
+        if (s.employeeId === updated.id && isAbsenceStatus(s.status)) {
+          leaveByDate.set(s.date, s);
+        }
+      }
+      for (const s of clientLeaves) {
+        if (s.date.startsWith(`${monthKey}-`)) {
+          leaveByDate.set(s.date, s);
+        }
+      }
+
       updatedShifts = generateCLTSchedule({
         year: targetYear,
         month: targetMonth,
         employees: [updated],
-        existingShifts: empExistingLeaves
+        existingShifts: Array.from(leaveByDate.values())
       });
       await saveBatchShifts(updatedShifts);
 
       // Também atualizar o mês seguinte para manter continuidade ao avançar o calendário
-      const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
-      const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
-      const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
       const existingNextShifts = await getShiftsForMonth(nextYear, nextMonth, updated.storeId);
-      const empNextLeaves = existingNextShifts.filter(
-        (s) =>
-          s.employeeId === updated.id &&
-          (s.status === 'FERIAS' || s.status === 'ATESTADO' || s.status === 'AFASTAMENTO')
-      );
-      const nextMonthShifts = generateCLTSchedule({
+      const nextLeaveByDate = new Map<string, ShiftEntry>();
+      for (const s of existingNextShifts) {
+        if (s.employeeId === updated.id && isAbsenceStatus(s.status)) {
+          nextLeaveByDate.set(s.date, s);
+        }
+      }
+      for (const s of clientLeaves) {
+        if (s.date.startsWith(`${nextMonthKey}-`)) {
+          nextLeaveByDate.set(s.date, s);
+        }
+      }
+
+      nextMonthShifts = generateCLTSchedule({
         year: nextYear,
         month: nextMonth,
         employees: [updated],
-        existingShifts: empNextLeaves
+        existingShifts: Array.from(nextLeaveByDate.values())
       });
       await saveBatchShifts(nextMonthShifts);
 
@@ -308,7 +349,10 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({
       success: true,
       employee: updated,
-      updatedShifts
+      updatedShifts,
+      nextMonthShifts,
+      nextYear,
+      nextMonth
     });
   } catch (error) {
     console.error('Erro na rota PUT /api/employees:', error);

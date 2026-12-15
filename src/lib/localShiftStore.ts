@@ -1,8 +1,11 @@
-import { EmployeeInfo, ShiftEntry } from './types';
+import { DepartmentInfo, EmployeeInfo, ShiftEntry, StoreInfo } from './types';
 
 const STORAGE_PREFIX = 'sbf_saved_shifts_v1:';
 const EMP_STORAGE_PREFIX = 'sbf_saved_emps_v1:';
 const DELETED_EMP_PREFIX = 'sbf_deleted_emps_v1:';
+const DEPT_STORAGE_PREFIX = 'sbf_saved_depts_v1:';
+const STORE_STORAGE_KEY = 'sbf_saved_stores_v1';
+const VIEW_STATE_PREFIX = 'sbf_view_state_v1:';
 
 function buildKey(storeId: string, year: number, month: number): string {
   const ym = `${year}-${String(month).padStart(2, '0')}`;
@@ -226,4 +229,154 @@ export function mergeEmployeesWithLocalOverrides(
     list = list.filter((e) => e.departmentId === departmentId);
   }
   return list;
+}
+
+export function saveLocalEmployeesBatch(storeId: string, employees: EmployeeInfo[]): void {
+  if (!storeId || !Array.isArray(employees) || employees.length === 0) return;
+  const map = readEmployeeOverrideMap(storeId);
+  const deletedSet = new Set(readDeletedEmpIds(storeId));
+  for (const emp of employees) {
+    if (!emp?.id) continue;
+    map[emp.id] = emp;
+    deletedSet.delete(emp.id);
+  }
+  writeEmployeeOverrideMap(storeId, map);
+  try {
+    window.localStorage.setItem(`${DELETED_EMP_PREFIX}${storeId}`, JSON.stringify(Array.from(deletedSet)));
+  } catch {
+    // ignora
+  }
+}
+
+// --- PERSISTÊNCIA LOCAL DE TIMES / DEPARTAMENTOS ---
+
+function readDepartmentOverrideMap(storeId: string): Record<string, DepartmentInfo> {
+  if (typeof window === 'undefined' || !storeId) return {};
+  try {
+    const raw = window.localStorage.getItem(`${DEPT_STORAGE_PREFIX}${storeId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDepartmentOverrideMap(storeId: string, map: Record<string, DepartmentInfo>): void {
+  if (typeof window === 'undefined' || !storeId) return;
+  try {
+    window.localStorage.setItem(`${DEPT_STORAGE_PREFIX}${storeId}`, JSON.stringify(map));
+  } catch {
+    // ignora quota
+  }
+}
+
+export function saveLocalDepartmentOverride(storeId: string, dept: DepartmentInfo): void {
+  if (!storeId || !dept?.id) return;
+  const map = readDepartmentOverrideMap(storeId);
+  map[dept.id] = { ...dept, storeId };
+  writeDepartmentOverrideMap(storeId, map);
+}
+
+export function saveLocalDepartmentsBatch(storeId: string, depts: DepartmentInfo[]): void {
+  if (!storeId || !Array.isArray(depts) || depts.length === 0) return;
+  const map = readDepartmentOverrideMap(storeId);
+  for (const d of depts) {
+    if (!d?.id) continue;
+    map[d.id] = { ...d, storeId };
+  }
+  writeDepartmentOverrideMap(storeId, map);
+}
+
+export function mergeDepartmentsWithLocalOverrides(
+  storeId: string,
+  serverDepts: DepartmentInfo[]
+): DepartmentInfo[] {
+  if (!storeId) return serverDepts;
+  const overrides = readDepartmentOverrideMap(storeId);
+  const overrideValues = Object.values(overrides);
+  if (overrideValues.length === 0) return serverDepts;
+
+  const byId = new Map<string, DepartmentInfo>();
+  for (const d of serverDepts) {
+    byId.set(d.id, d);
+  }
+  for (const ov of overrideValues) {
+    if (ov.storeId && ov.storeId !== storeId) continue;
+    byId.set(ov.id, ov);
+  }
+  return Array.from(byId.values());
+}
+
+// --- PERSISTÊNCIA LOCAL DE LOJAS / FILIAIS ---
+
+function readStoreOverrideMap(): Record<string, StoreInfo> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(STORE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalStoreOverride(store: StoreInfo): void {
+  if (typeof window === 'undefined' || !store?.id) return;
+  const map = readStoreOverrideMap();
+  map[store.id] = store;
+  try {
+    window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignora quota
+  }
+}
+
+export function mergeStoresWithLocalOverrides(serverStores: StoreInfo[]): StoreInfo[] {
+  const overrides = readStoreOverrideMap();
+  const overrideValues = Object.values(overrides);
+  if (overrideValues.length === 0) return serverStores;
+
+  const byId = new Map<string, StoreInfo>();
+  for (const s of serverStores) {
+    byId.set(s.id, s);
+  }
+  for (const ov of overrideValues) {
+    byId.set(ov.id, ov);
+  }
+  return Array.from(byId.values());
+}
+
+// --- PERSISTÊNCIA DO CONTEXTO DE VISUALIZAÇÃO (LOJA, TIME, MÊS E ANO) ---
+
+export interface SavedViewState {
+  storeId?: string;
+  departmentId?: string;
+  year?: number;
+  month?: number;
+}
+
+export function saveLocalViewState(userKey: string, state: SavedViewState): void {
+  if (typeof window === 'undefined' || !userKey) return;
+  try {
+    window.localStorage.setItem(
+      `${VIEW_STATE_PREFIX}${userKey.toLowerCase()}`,
+      JSON.stringify(state)
+    );
+  } catch {
+    // ignora
+  }
+}
+
+export function loadLocalViewState(userKey: string): SavedViewState | null {
+  if (typeof window === 'undefined' || !userKey) return null;
+  try {
+    const raw = window.localStorage.getItem(`${VIEW_STATE_PREFIX}${userKey.toLowerCase()}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
