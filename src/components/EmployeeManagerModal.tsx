@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { EmployeeInfo, DepartmentInfo, StoreInfo, ScheduleRegime, ShiftEntry, isAbsenceStatus } from '@/lib/types';
+import {
+  EmployeeInfo,
+  DepartmentInfo,
+  StoreInfo,
+  ScheduleRegime,
+  ShiftEntry,
+  STORE_WORK_SECTORS,
+  isAbsenceStatus
+} from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
 import {
   UserPlus,
@@ -17,7 +25,8 @@ import {
   Plus,
   Layers,
   Building2,
-  Clock
+  Clock,
+  MapPin
 } from 'lucide-react';
 
 interface EmployeeManagerModalProps {
@@ -126,6 +135,7 @@ export default function EmployeeManagerModal({
   const [name, setName] = useState('');
   const [matricula, setMatricula] = useState('');
   const [role, setRole] = useState('');
+  const [workSector, setWorkSector] = useState('');
   const [storeId, setStoreId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [entryTime, setEntryTime] = useState('08:00');
@@ -146,6 +156,7 @@ export default function EmployeeManagerModal({
       setName(employeeToEdit.name);
       setMatricula(employeeToEdit.matricula);
       setRole(employeeToEdit.role || '');
+      setWorkSector(employeeToEdit.workSector || '');
       setStoreId(employeeToEdit.storeId || defaultStoreId || stores[0]?.id || '');
       setDepartmentId(employeeToEdit.departmentId || departments[0]?.id || '');
       setEntryTime(employeeToEdit.entryTime || '08:00');
@@ -174,6 +185,7 @@ export default function EmployeeManagerModal({
     setName('');
     setMatricula('');
     setRole('');
+    setWorkSector('');
     setStoreId(defaultStoreId || stores[0]?.id || '');
     const initialDeptId = defaultDepartmentId || departments[0]?.id || '';
     setDepartmentId(initialDeptId);
@@ -193,6 +205,7 @@ export default function EmployeeManagerModal({
     setName(emp.name);
     setMatricula(emp.matricula);
     setRole(emp.role || '');
+    setWorkSector(emp.workSector || '');
     setStoreId(emp.storeId || defaultStoreId || stores[0]?.id || '');
     setDepartmentId(emp.departmentId || departments[0]?.id || '');
     setEntryTime(emp.entryTime || '08:00');
@@ -240,6 +253,7 @@ export default function EmployeeManagerModal({
             name: name.trim(),
             matricula: matricula.trim().toUpperCase(),
             role: role.trim() || null,
+            workSector: workSector.trim() || null,
             storeId: storeId || undefined,
             departmentId: departmentId || undefined,
             regime: '5x2' as ScheduleRegime,
@@ -286,6 +300,7 @@ export default function EmployeeManagerModal({
             name: name.trim(),
             matricula: matricula.trim().toUpperCase(),
             role: role.trim() || undefined,
+            workSector: workSector.trim() || null,
             storeId: storeId || undefined,
             departmentId: departmentId || undefined,
             regime: '5x2' as ScheduleRegime,
@@ -602,6 +617,53 @@ export default function EmployeeManagerModal({
               </div>
             </div>
 
+            {/* LUGAR / POSTO NA LOJA DURANTE O DIA TRABALHADO */}
+            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#11161D] border border-[#38BDF8]/30">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-[#F5F7FA] flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  Lugar / Setor de Atuação no Dia Trabalhado
+                </label>
+                {workSector && (
+                  <button
+                    type="button"
+                    onClick={() => setWorkSector('')}
+                    className="text-[10.5px] text-[#9CA3AF] hover:text-[#FF5252] transition"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+
+              <input
+                type="text"
+                placeholder="Selecione abaixo ou digite o setor de atuação na loja..."
+                value={workSector}
+                onChange={(e) => setWorkSector(e.target.value)}
+                className="w-full px-3.5 py-2 text-xs bg-[#0D1117] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#38BDF8]/50 rounded-xl focus:outline-none focus:border-[#38BDF8] transition"
+              />
+
+              <div className="flex flex-wrap gap-1.5">
+                {STORE_WORK_SECTORS.map((sector) => {
+                  const isSelected = workSector === sector;
+                  return (
+                    <button
+                      type="button"
+                      key={sector}
+                      onClick={() => setWorkSector(isSelected ? '' : sector)}
+                      className={`text-[11px] px-2.5 py-1.5 rounded-lg border transition duration-150 ${
+                        isSelected
+                          ? 'bg-[#38BDF8]/15 border-[#38BDF8] text-[#38BDF8] font-semibold'
+                          : 'bg-[#0D1117] border-[#252B35] text-[#9CA3AF] hover:text-[#F5F7FA] hover:border-[#38BDF8]/40'
+                      }`}
+                    >
+                      {sector}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* HORÁRIOS DE TRABALHO: ENTRADA, INTERVALO E SAÍDA (CLT) */}
             <div className="space-y-3 p-3.5 rounded-xl bg-[#11161D] border border-[#252B35]">
               <div className="flex items-center justify-between">
@@ -902,6 +964,15 @@ export default function EmployeeManagerModal({
                           <>
                             <span className="text-[#252B35]">•</span>
                             <span className="text-[#9CA3AF] font-normal">{emp.role}</span>
+                          </>
+                        )}
+                        {emp.workSector && (
+                          <>
+                            <span className="text-[#252B35]">•</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/30 text-[10px] font-medium">
+                              <MapPin className="w-2.5 h-2.5" />
+                              {emp.workSector}
+                            </span>
                           </>
                         )}
                         {emp.storeName && (

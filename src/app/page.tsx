@@ -642,6 +642,7 @@ export default function HomePage() {
       'Loja / Filial',
       'Departamento / Setor',
       'Cargo / Função',
+      'Lugar / Posto na Loja',
       'Regime',
       'Entrada',
       'Intervalo',
@@ -678,6 +679,7 @@ export default function HomePage() {
         escapeCsv(storeCode),
         escapeCsv(dept),
         escapeCsv(emp.role || 'Colaborador'),
+        escapeCsv(emp.workSector || '-'),
         escapeCsv('5x2'),
         escapeCsv(empEntry),
         escapeCsv(empBreak),
@@ -749,6 +751,7 @@ export default function HomePage() {
       escapeCsv(''),
       escapeCsv(''),
       escapeCsv(''),
+      escapeCsv(''),
       ...dailyCoverageCounts.map((cnt, idx) => {
         const dayNum = idx + 1;
         const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
@@ -773,6 +776,7 @@ export default function HomePage() {
       escapeCsv(''),
       escapeCsv(''),
       escapeCsv(''),
+      escapeCsv(''),
       ...dailyAberturaCounts.map((cnt) => escapeCsv(cnt)),
       escapeCsv(dailyAberturaCounts.reduce((a, b) => a + b, 0)),
       escapeCsv(''),
@@ -785,6 +789,7 @@ export default function HomePage() {
     const fechamentoRow = [
       escapeCsv('FECHAMENTO'),
       escapeCsv('Colaboradores em Fechamento'),
+      escapeCsv(''),
       escapeCsv(''),
       escapeCsv(''),
       escapeCsv(''),
@@ -873,7 +878,8 @@ export default function HomePage() {
       (e) =>
         e.name.toLowerCase().includes(q) ||
         e.matricula.toLowerCase().includes(q) ||
-        (e.role && e.role.toLowerCase().includes(q))
+        (e.role && e.role.toLowerCase().includes(q)) ||
+        (e.workSector && e.workSector.toLowerCase().includes(q))
     );
   }, [employees, selectedDeptId, searchQuery]);
 
@@ -1183,7 +1189,7 @@ export default function HomePage() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
             <input
               type="text"
-              placeholder="Buscar colaborador, cargo ou matrícula..."
+              placeholder="Buscar colaborador, cargo, setor ou matrícula..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-xs bg-[#050608] text-[#F5F7FA] placeholder-[#9CA3AF]/60 border border-[#252B35] hover:border-[#3E4756] rounded-xl focus:outline-none focus:border-[#E31B23] transition"

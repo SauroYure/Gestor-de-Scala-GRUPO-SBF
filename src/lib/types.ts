@@ -47,11 +47,24 @@ export interface StoreInfo {
   employeesCount?: number;
 }
 
+export const STORE_WORK_SECTORS = [
+  'Setor Masculino',
+  'Setor Feminino',
+  'Setor Futebol',
+  'Setor Sala O',
+  'Setor Provador',
+  'Setor Caixa',
+  'Setor OMS',
+  'Setor Retirada de Pedidos',
+  'Setor Rotativo (Roda Todos os Setores)'
+] as const;
+
 export interface EmployeeInfo {
   id: string;
   matricula: string;
   name: string;
   role?: string | null;
+  workSector?: string | null; // Lugar / setor de atuação na loja durante o dia trabalhado
   storeId?: string;
   storeName?: string;
   departmentId: string;

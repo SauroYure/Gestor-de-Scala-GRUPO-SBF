@@ -41,6 +41,7 @@ model Employee {
   matricula                 String          @unique
   name                      String
   role                      String?
+  workSector                String?
   storeId                   String?
   store                     Store?          @relation(fields: [storeId], references: [id], onDelete: Cascade)
   departmentId              String

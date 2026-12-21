@@ -29,7 +29,8 @@ import {
   Sparkles,
   CalendarRange,
   Sun,
-  Moon
+  Moon,
+  MapPin
 } from 'lucide-react';
 
 interface ScheduleGridProps {
@@ -82,6 +83,7 @@ export default function ScheduleGrid({
     notes?: string | null;
     employeeName: string;
     employeeHours?: string;
+    employeeSector?: string | null;
   } | null>(null);
   const [cellNotes, setCellNotes] = useState('');
   const [pendingStatus, setPendingStatus] = useState<ShiftStatus | null>(null);
@@ -370,6 +372,16 @@ export default function ScheduleGrid({
                         )}
                       </div>
 
+                      {emp.workSector && (
+                        <div
+                          className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/30 max-w-full"
+                          title={`Local / Setor no dia trabalhado: ${emp.workSector}`}
+                        >
+                          <MapPin className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">{emp.workSector}</span>
+                        </div>
+                      )}
+
                       {/* HORÁRIO DE ENTRADA, INTERVALO E SAÍDA TABULARES */}
                       <div className="emp-hours-box mt-1.5 flex items-center gap-1.5 text-[10.5px] text-[#E5E7EB] bg-[#11161D] px-2.5 py-1 rounded-md border border-[#252B35] font-mono shadow-inner">
                         <Clock className="w-3 h-3 text-[#FFC400] shrink-0" />
@@ -436,7 +448,8 @@ export default function ScheduleGrid({
                                 currentStatus: status,
                                 notes: shift?.notes,
                                 employeeName: emp.name,
-                                employeeHours: shiftHoursText
+                                employeeHours: shiftHoursText,
+                                employeeSector: emp.workSector || null
                               });
                               setCellNotes(shift?.notes || '');
                               setPendingStatus(isAbsenceStatus(status) ? status : null);
@@ -642,6 +655,12 @@ export default function ScheduleGrid({
                     {format(parseISO(selectedCell.date), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}
                   </strong>
                 </div>
+                {selectedCell.employeeSector && (
+                  <div className="text-[11px] text-[#38BDF8] bg-[#38BDF8]/10 px-2.5 py-1.5 rounded-lg border border-[#38BDF8]/30 flex items-center gap-1.5 mt-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                    <span>Setor na Loja: <strong className="text-[#F5F7FA]">{selectedCell.employeeSector}</strong></span>
+                  </div>
+                )}
                 {selectedCell.employeeHours && (
                   <div className="text-[11px] text-[#9CA3AF] font-mono bg-[#11161D] p-2 rounded-lg border border-[#252B35] flex items-center gap-1.5 mt-1">
                     <Clock className="w-3.5 h-3.5 text-[#FFC400] shrink-0" />

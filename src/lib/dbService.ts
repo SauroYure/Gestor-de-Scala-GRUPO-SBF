@@ -407,6 +407,7 @@ export async function getEmployees(storeId?: string, departmentId?: string): Pro
             matricula: e.matricula,
             name: e.name,
             role: e.role,
+            workSector: e.workSector || null,
             storeId: e.storeId,
             departmentId: e.departmentId,
             departmentName: e.department.name,
@@ -452,6 +453,7 @@ export async function createEmployee(data: {
   name: string;
   matricula: string;
   role?: string | null;
+  workSector?: string | null;
   storeId?: string;
   departmentId?: string;
   regime?: ScheduleRegime;
@@ -485,6 +487,7 @@ export async function createEmployee(data: {
           name: data.name,
           matricula: data.matricula,
           role: data.role || null,
+          workSector: data.workSector || null,
           storeId: targetStoreId,
           departmentId: targetDeptId,
           regime: finalRegime,
@@ -501,6 +504,7 @@ export async function createEmployee(data: {
         matricula: created.matricula,
         name: created.name,
         role: created.role,
+        workSector: created.workSector || data.workSector || null,
         storeId: created.storeId,
         storeName: store?.name,
         departmentId: created.departmentId,
@@ -525,6 +529,7 @@ export async function createEmployee(data: {
     matricula: data.matricula,
     name: data.name,
     role: data.role || null,
+    workSector: data.workSector || null,
     storeId: targetStoreId,
     storeName: store?.name || 'Loja Principal SBF',
     departmentId: targetDeptId,
@@ -574,6 +579,7 @@ export async function updateEmployee(
     name: string;
     matricula: string;
     role: string | null;
+    workSector: string | null;
     storeId: string;
     departmentId: string;
     regime: ScheduleRegime;
@@ -591,6 +597,7 @@ export async function updateEmployee(
         name: data.name,
         matricula: data.matricula,
         role: data.role,
+        workSector: data.workSector,
         storeId: data.storeId,
         departmentId: data.departmentId,
         regime: '5x2',
@@ -614,6 +621,7 @@ export async function updateEmployee(
         matricula: updated.matricula,
         name: updated.name,
         role: updated.role,
+        workSector: updated.workSector !== undefined ? updated.workSector : (data.workSector ?? null),
         storeId: updated.storeId,
         storeName: store?.name,
         departmentId: updated.departmentId,
@@ -663,6 +671,7 @@ export async function updateEmployee(
     name: data.name !== undefined ? data.name : current.name,
     matricula: data.matricula !== undefined ? data.matricula : current.matricula,
     role: data.role !== undefined ? data.role : current.role,
+    workSector: data.workSector !== undefined ? data.workSector : (current.workSector ?? null),
     storeId: data.storeId !== undefined ? data.storeId : current.storeId,
     storeName: store ? store.name : current.storeName,
     departmentId: data.departmentId !== undefined ? data.departmentId : current.departmentId,
