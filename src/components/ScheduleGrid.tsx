@@ -7,6 +7,7 @@ import {
   ShiftStatus,
   CLTComplianceReport,
   SHIFT_LABELS,
+  STORE_WORK_SECTORS,
   isAbsenceStatus,
   classifyShiftPeriodForDay
 } from '@/lib/types';
@@ -51,7 +52,12 @@ interface ScheduleGridProps {
     newStatus: ShiftStatus,
     notes?: string | null,
     range?: { startDate: string; endDate: string },
-    customHours?: { entryTime?: string | null; breakTime?: string | null; exitTime?: string | null }
+    customHours?: {
+      entryTime?: string | null;
+      breakTime?: string | null;
+      exitTime?: string | null;
+      workSector?: string | null;
+    }
   ) => Promise<void>;
   onRegenerateSchedule?: () => Promise<void>;
   onEditEmployee?: (employee: EmployeeInfo) => void;
@@ -64,6 +70,7 @@ const MONTH_NAMES_PT = [
 ];
 
 const DAILY_HOURS_PRESETS = [
+  { label: '07:50–18:05', entry: '07:50', breakT: '12:00 - 13:00', exit: '18:05' },
   { label: '08:50–18:05', entry: '08:50', breakT: '13:00 - 14:00', exit: '18:05' },
   { label: '09:00–18:15', entry: '09:00', breakT: '13:00 - 14:00', exit: '18:15' },
   { label: '09:50–19:05', entry: '09:50', breakT: '14:00 - 15:00', exit: '19:05' },
@@ -72,6 +79,20 @@ const DAILY_HOURS_PRESETS = [
   { label: '13:27–22:30', entry: '13:27', breakT: '17:00 - 18:00', exit: '22:30' },
   { label: '14:27–23:30', entry: '14:27', breakT: '18:00 - 19:00', exit: '23:30' }
 ];
+
+function shortSectorLabel(sector: string): string {
+  const s = sector.toLowerCase();
+  if (s.includes('masculino')) return 'Masc.';
+  if (s.includes('feminino')) return 'Fem.';
+  if (s.includes('futebol')) return 'Fut.';
+  if (s.includes('sala o')) return 'Sala O';
+  if (s.includes('provador')) return 'Prov.';
+  if (s.includes('caixa')) return 'Caixa';
+  if (s.includes('oms')) return 'OMS';
+  if (s.includes('retirada')) return 'Retir.';
+  if (s.includes('rotativo')) return 'Rotat.';
+  return sector.replace(/^Setor\s+/i, '').slice(0, 6);
+}
 
 export default function ScheduleGrid({
   year,
@@ -99,12 +120,14 @@ export default function ScheduleGrid({
     defaultEntry: string;
     defaultBreak: string;
     defaultExit: string;
+    defaultSector: string;
   } | null>(null);
   const [cellNotes, setCellNotes] = useState('');
   const [pendingStatus, setPendingStatus] = useState<ShiftStatus | null>(null);
   const [dayEntryTime, setDayEntryTime] = useState('');
   const [dayBreakTime, setDayBreakTime] = useState('');
   const [dayExitTime, setDayExitTime] = useState('');
+  const [dayWorkSector, setDayWorkSector] = useState('');
   const [rangeStartDate, setRangeStartDate] = useState('');
   const [rangeEndDate, setRangeEndDate] = useState('');
   const [rangeError, setRangeError] = useState<string | null>(null);
@@ -192,7 +215,7 @@ export default function ScheduleGrid({
         newStatus,
         cellNotes.trim() || null,
         undefined,
-        { entryTime: null, breakTime: null, exitTime: null }
+        { entryTime: null, breakTime: null, exitTime: null, workSector: null }
       );
       setSelectedCell(null);
       setPendingStatus(null);
@@ -206,19 +229,21 @@ export default function ScheduleGrid({
     const trimmedEntry = dayEntryTime.trim();
     const trimmedBreak = dayBreakTime.trim();
     const trimmedExit = dayExitTime.trim();
+    const trimmedSector = dayWorkSector.trim();
 
-    const isSameAsDefault =
+    const isSameAsDefaultHours =
       trimmedEntry === selectedCell.defaultEntry &&
       trimmedBreak === selectedCell.defaultBreak &&
       trimmedExit === selectedCell.defaultExit;
 
-    const customHours = isSameAsDefault
-      ? { entryTime: null, breakTime: null, exitTime: null }
-      : {
-          entryTime: trimmedEntry || selectedCell.defaultEntry,
-          breakTime: trimmedBreak || selectedCell.defaultBreak,
-          exitTime: trimmedExit || selectedCell.defaultExit
-        };
+    const isSameAsDefaultSector = trimmedSector === selectedCell.defaultSector;
+
+    const customHours = {
+      entryTime: isSameAsDefaultHours ? null : trimmedEntry || selectedCell.defaultEntry,
+      breakTime: isSameAsDefaultHours ? null : trimmedBreak || selectedCell.defaultBreak,
+      exitTime: isSameAsDefaultHours ? null : trimmedExit || selectedCell.defaultExit,
+      workSector: isSameAsDefaultSector ? null : trimmedSector || null
+    };
 
     setIsUpdating(true);
     try {
@@ -493,12 +518,18 @@ export default function ScheduleGrid({
                       const hasCustomDayHours =
                         status === 'TRABALHO' &&
                         Boolean(shift?.entryTime || shift?.breakTime || shift?.exitTime);
+                      const hasCustomDaySector =
+                        status === 'TRABALHO' && Boolean(shift?.workSector);
                       const effectiveEntry =
                         hasCustomDayHours && shift?.entryTime ? shift.entryTime : empEntry;
                       const effectiveBreak =
                         hasCustomDayHours && shift?.breakTime ? shift.breakTime : empBreak;
                       const effectiveExit =
                         hasCustomDayHours && shift?.exitTime ? shift.exitTime : empExit;
+                      const effectiveSector =
+                        hasCustomDaySector && shift?.workSector
+                          ? shift.workSector
+                          : emp.workSector || '';
                       const shiftHoursText = `${effectiveEntry} às ${effectiveExit} (Int: ${effectiveBreak})`;
 
                       return (
@@ -521,15 +552,17 @@ export default function ScheduleGrid({
                                 notes: shift?.notes,
                                 employeeName: emp.name,
                                 employeeHours: shiftHoursText,
-                                employeeSector: emp.workSector || null,
+                                employeeSector: effectiveSector || null,
                                 defaultEntry: empEntry,
                                 defaultBreak: empBreak,
-                                defaultExit: empExit
+                                defaultExit: empExit,
+                                defaultSector: emp.workSector || ''
                               });
                               setCellNotes(shift?.notes || '');
                               setDayEntryTime(effectiveEntry);
                               setDayBreakTime(effectiveBreak);
                               setDayExitTime(effectiveExit);
+                              setDayWorkSector(effectiveSector);
                               setPendingStatus(
                                 status === 'TRABALHO' || isAbsenceStatus(status) ? status : null
                               );
@@ -545,11 +578,17 @@ export default function ScheduleGrid({
                                   ? ' (Folga Fixa)'
                                   : ' (2ª Folga — Empresa)'
                                 : ''
-                            }${status === 'TRABALHO' ? ` • ${hasCustomDayHours ? 'Jornada alterada neste dia' : 'Horário'}: ${shiftHoursText}` : ''}${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
+                            }${status === 'TRABALHO' ? ` • ${hasCustomDayHours ? 'Jornada alterada neste dia' : 'Horário'}: ${shiftHoursText}` : ''}${
+                              status === 'TRABALHO' && effectiveSector
+                                ? ` • ${hasCustomDaySector ? 'Setor alterado neste dia' : 'Setor'}: ${effectiveSector}`
+                                : ''
+                            }${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
                             className={`w-7 h-7 mx-auto flex items-center justify-center rounded-md text-xs font-mono font-semibold border transition-all duration-150 hover:scale-105 active:scale-95 shadow-sm relative shift-badge shift-badge-${status} ${
                               hasCustomDayHours
                                 ? 'bg-[#FFC400]/15 border-[#FFC400]/70 text-[#FFC400] hover:border-[#FFC400]'
-                                : `${badgeInfo.bgClass} ${badgeInfo.textClass}`
+                                : hasCustomDaySector
+                                  ? 'bg-[#38BDF8]/15 border-[#38BDF8]/70 text-[#38BDF8] hover:border-[#38BDF8]'
+                                  : `${badgeInfo.bgClass} ${badgeInfo.textClass}`
                             }`}
                           >
                             {badgeInfo.code}
@@ -557,6 +596,12 @@ export default function ScheduleGrid({
                               <span
                                 className="absolute -top-1 -left-1 w-2 h-2 rounded-full bg-[#FFC400] border border-[#050608]"
                                 title={`Horário alterado neste dia: ${shiftHoursText}`}
+                              />
+                            )}
+                            {hasCustomDaySector && (
+                              <span
+                                className="absolute -bottom-1 -left-1 w-2 h-2 rounded-full bg-[#38BDF8] border border-[#050608]"
+                                title={`Setor alterado neste dia: ${effectiveSector}`}
                               />
                             )}
                             {shift?.notes && !shift.notes.startsWith('Turno:') && !shift.notes.includes('Loja Fechada') && (
@@ -572,6 +617,14 @@ export default function ScheduleGrid({
                               title={`Jornada alterada: ${shiftHoursText}`}
                             >
                               {effectiveEntry}
+                            </div>
+                          )}
+                          {hasCustomDaySector && (
+                            <div
+                              className="text-[8px] font-medium text-[#38BDF8] leading-none mt-0.5 truncate max-w-[34px] mx-auto"
+                              title={`Setor neste dia: ${effectiveSector}`}
+                            >
+                              {shortSectorLabel(effectiveSector)}
                             </div>
                           )}
                         </td>
@@ -796,7 +849,7 @@ export default function ScheduleGrid({
                         <span className="font-sans font-medium text-xs block">{info.label}</span>
                         {typedKey === 'TRABALHO' && (
                           <span className="text-[10px] text-[#FFC400]/90">
-                            Permite alterar a jornada (horários) deste dia
+                            Permite alterar horários e setor na loja deste dia
                           </span>
                         )}
                         {isAbsence && (
@@ -913,6 +966,55 @@ export default function ScheduleGrid({
                 <p className="text-[10.5px] text-[#9CA3AF]/80">
                   Esta alteração muda o horário <strong className="text-[#F5F7FA]">somente neste dia</strong>, mantendo o horário padrão do colaborador ({selectedCell.defaultEntry} às {selectedCell.defaultExit}) nos demais dias.
                 </p>
+
+                {/* LUGAR / SETOR NA LOJA NESTE DIA */}
+                <div className="pt-3 border-t border-[#252B35] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F7FA]">
+                      <MapPin className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <span>Lugar / Setor na Loja neste Dia</span>
+                    </div>
+                    {dayWorkSector.trim() !== selectedCell.defaultSector && (
+                      <button
+                        type="button"
+                        onClick={() => setDayWorkSector(selectedCell.defaultSector)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#38BDF8]/15 text-[#38BDF8] hover:bg-[#38BDF8]/25 border border-[#38BDF8]/35 transition"
+                        title="Voltar ao setor padrão do colaborador"
+                      >
+                        <RotateCcw className="w-2.5 h-2.5" />
+                        Padrão
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    type="text"
+                    placeholder="Selecione abaixo ou digite o setor deste dia..."
+                    value={dayWorkSector}
+                    onChange={(e) => setDayWorkSector(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-[#050608] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#38BDF8]/50 rounded-lg focus:outline-none focus:border-[#38BDF8] transition"
+                  />
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {STORE_WORK_SECTORS.map((sector) => {
+                      const isPicked = dayWorkSector.trim() === sector;
+                      return (
+                        <button
+                          key={sector}
+                          type="button"
+                          onClick={() => setDayWorkSector(isPicked ? '' : sector)}
+                          className={`px-2 py-1 rounded-md text-[10.5px] border transition ${
+                            isPicked
+                              ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#38BDF8] font-semibold'
+                              : 'bg-[#0D1117] border-[#252B35] text-[#9CA3AF] hover:text-[#F5F7FA] hover:border-[#38BDF8]/40'
+                          }`}
+                        >
+                          {sector}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 

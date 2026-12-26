@@ -430,14 +430,19 @@ export default function HomePage() {
     }
   };
 
-  // Atualizar turno individual, jornada do dia ou período (Férias, Atestado, Afastamento)
+  // Atualizar turno individual, jornada/setor do dia ou período (Férias, Atestado, Afastamento)
   const handleUpdateShift = async (
     employeeId: string,
     date: string,
     newStatus: ShiftStatus,
     notes?: string | null,
     range?: { startDate: string; endDate: string },
-    customHours?: { entryTime?: string | null; breakTime?: string | null; exitTime?: string | null }
+    customHours?: {
+      entryTime?: string | null;
+      breakTime?: string | null;
+      exitTime?: string | null;
+      workSector?: string | null;
+    }
   ) => {
     try {
       const res = await authFetch('/api/schedule', {
@@ -453,6 +458,7 @@ export default function HomePage() {
           entryTime: customHours?.entryTime ?? undefined,
           breakTime: customHours?.breakTime ?? undefined,
           exitTime: customHours?.exitTime ?? undefined,
+          workSector: customHours?.workSector ?? undefined,
           year: selectedYear,
           month: selectedMonth,
           storeId: selectedStoreId || undefined,
@@ -473,7 +479,8 @@ export default function HomePage() {
                   notes: notes || null,
                   entryTime: customHours?.entryTime ?? null,
                   breakTime: customHours?.breakTime ?? null,
-                  exitTime: customHours?.exitTime ?? null
+                  exitTime: customHours?.exitTime ?? null,
+                  workSector: customHours?.workSector ?? null
                 }
               ];
 
@@ -530,11 +537,12 @@ export default function HomePage() {
         const hasCustomDayHours = Boolean(
           customHours?.entryTime || customHours?.breakTime || customHours?.exitTime
         );
+        const hasCustomDaySector = Boolean(customHours?.workSector);
         const successText =
           range && savedShifts.length > 1
             ? `${SHIFT_LABELS[newStatus]?.label || newStatus} aplicada de ${formatBrDate(range.startDate)} até ${formatBrDate(range.endDate)} (${savedShifts.length} dias)!`
-            : hasCustomDayHours
-              ? `Jornada individual (${customHours?.entryTime || ''} às ${customHours?.exitTime || ''}) salva para ${formatBrDate(date)}!`
+            : hasCustomDayHours || hasCustomDaySector
+              ? `Turno do dia ${formatBrDate(date)} atualizado${hasCustomDayHours ? ` (${customHours?.entryTime || ''} às ${customHours?.exitTime || ''})` : ''}${hasCustomDaySector ? ` • ${customHours?.workSector}` : ''}!`
               : 'Alteração de folga/turno salva com sucesso!';
 
         setFeedbackMessage({
@@ -707,10 +715,14 @@ export default function HomePage() {
         const status = shiftEntry?.status || 'TRABALHO';
 
         const isAbertura = classifyShiftPeriodForDay(emp, shiftEntry) === 'abertura';
-        const customRangeTag =
-          shiftEntry?.entryTime || shiftEntry?.exitTime
-            ? ` (${shiftEntry?.entryTime || empEntry}-${shiftEntry?.exitTime || empExit})`
-            : '';
+        const customParts: string[] = [];
+        if (shiftEntry?.entryTime || shiftEntry?.exitTime) {
+          customParts.push(`${shiftEntry?.entryTime || empEntry}-${shiftEntry?.exitTime || empExit}`);
+        }
+        if (shiftEntry?.workSector) {
+          customParts.push(shiftEntry.workSector);
+        }
+        const customRangeTag = customParts.length > 0 ? ` (${customParts.join(' | ')})` : '';
         if (status === 'TRABALHO') {
           workCount++;
           dailyCoverageCounts[dayNum - 1]++;

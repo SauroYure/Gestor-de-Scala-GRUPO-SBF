@@ -82,6 +82,13 @@ const STORE_ROLES_PRESETS = [
 
 const SHIFT_PRESETS = [
   {
+    label: 'Abertura Especial (07:50 às 18:05)',
+    entry: '07:50',
+    breakT: '12:00 - 13:00',
+    exit: '18:05',
+    desc: '5x2 Abertura Estendida / Recebimento'
+  },
+  {
     label: 'Estoque / VM (08:50 às 18:05)',
     entry: '08:50',
     breakT: '13:00 - 14:00',

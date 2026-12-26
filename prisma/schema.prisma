@@ -68,6 +68,7 @@ model ShiftSchedule {
   entryTime  String?
   breakTime  String?
   exitTime   String?
+  workSector String?
 
   @@unique([employeeId, date])
   @@index([date])

@@ -1165,7 +1165,8 @@ export function copyWeekSchedule({
             notes: cleanNotes,
             entryTime: current?.entryTime ?? null,
             breakTime: current?.breakTime ?? null,
-            exitTime: current?.exitTime ?? null
+            exitTime: current?.exitTime ?? null,
+            workSector: current?.workSector ?? null
           });
         }
       }

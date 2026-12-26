@@ -56,7 +56,8 @@ export function saveLocalShiftOverride(
     notes: shift.notes ?? null,
     entryTime: shift.entryTime ?? null,
     breakTime: shift.breakTime ?? null,
-    exitTime: shift.exitTime ?? null
+    exitTime: shift.exitTime ?? null,
+    workSector: shift.workSector ?? null
   };
   writeOverrideMap(storeId, year, month, map);
 }
@@ -81,7 +82,8 @@ export function saveLocalBatchShifts(
       notes: s.notes ?? null,
       entryTime: s.entryTime ?? null,
       breakTime: s.breakTime ?? null,
-      exitTime: s.exitTime ?? null
+      exitTime: s.exitTime ?? null,
+      workSector: s.workSector ?? null
     };
   }
   writeOverrideMap(storeId, year, month, map);
@@ -143,7 +145,8 @@ export function replaceLocalEmployeeShifts(
       notes: s.notes ?? null,
       entryTime: s.entryTime ?? null,
       breakTime: s.breakTime ?? null,
-      exitTime: s.exitTime ?? null
+      exitTime: s.exitTime ?? null,
+      workSector: s.workSector ?? null
     };
   }
   writeOverrideMap(storeId, year, month, map);

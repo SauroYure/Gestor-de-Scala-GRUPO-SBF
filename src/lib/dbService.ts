@@ -737,7 +737,8 @@ export async function getShiftsForMonth(
           notes: s.notes,
           entryTime: s.entryTime ?? null,
           breakTime: s.breakTime ?? null,
-          exitTime: s.exitTime ?? null
+          exitTime: s.exitTime ?? null,
+          workSector: s.workSector ?? null
         }));
       }
     } catch (e) {
@@ -768,6 +769,7 @@ export async function saveOrUpdateShift(
     entryTime?: string | null;
     breakTime?: string | null;
     exitTime?: string | null;
+    workSector?: string | null;
   }
 ): Promise<ShiftEntry> {
   const dateObj = new Date(`${date}T00:00:00.000Z`);
@@ -775,6 +777,7 @@ export async function saveOrUpdateShift(
   const normEntry = isWork && customHours?.entryTime?.trim() ? customHours.entryTime.trim() : null;
   const normBreak = isWork && customHours?.breakTime?.trim() ? customHours.breakTime.trim() : null;
   const normExit = isWork && customHours?.exitTime?.trim() ? customHours.exitTime.trim() : null;
+  const normSector = isWork && customHours?.workSector?.trim() ? customHours.workSector.trim() : null;
 
   const prisma = getPrismaClient();
   if (prisma && (await isDbAvailable())) {
@@ -791,7 +794,8 @@ export async function saveOrUpdateShift(
           notes,
           entryTime: normEntry,
           breakTime: normBreak,
-          exitTime: normExit
+          exitTime: normExit,
+          workSector: normSector
         },
         create: {
           employeeId,
@@ -800,7 +804,8 @@ export async function saveOrUpdateShift(
           notes,
           entryTime: normEntry,
           breakTime: normBreak,
-          exitTime: normExit
+          exitTime: normExit,
+          workSector: normSector
         }
       });
 
@@ -812,7 +817,8 @@ export async function saveOrUpdateShift(
         notes: updated.notes,
         entryTime: updated.entryTime ?? normEntry,
         breakTime: updated.breakTime ?? normBreak,
-        exitTime: updated.exitTime ?? normExit
+        exitTime: updated.exitTime ?? normExit,
+        workSector: updated.workSector ?? normSector
       };
     } catch (e) {
       console.warn('Erro ao salvar turno no Prisma, persistindo em arquivo permanente:', e);
@@ -830,7 +836,8 @@ export async function saveOrUpdateShift(
     notes,
     entryTime: normEntry,
     breakTime: normBreak,
-    exitTime: normExit
+    exitTime: normExit,
+    workSector: normSector
   };
 
   if (index >= 0) {
@@ -853,6 +860,7 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
         const normEntry = isWork && shift.entryTime?.trim() ? shift.entryTime.trim() : null;
         const normBreak = isWork && shift.breakTime?.trim() ? shift.breakTime.trim() : null;
         const normExit = isWork && shift.exitTime?.trim() ? shift.exitTime.trim() : null;
+        const normSector = isWork && shift.workSector?.trim() ? shift.workSector.trim() : null;
         await (prisma.shiftSchedule as any).upsert({
           where: {
             employeeId_date: {
@@ -865,7 +873,8 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
             notes: shift.notes,
             entryTime: normEntry,
             breakTime: normBreak,
-            exitTime: normExit
+            exitTime: normExit,
+            workSector: normSector
           },
           create: {
             employeeId: shift.employeeId,
@@ -874,7 +883,8 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
             notes: shift.notes,
             entryTime: normEntry,
             breakTime: normBreak,
-            exitTime: normExit
+            exitTime: normExit,
+            workSector: normSector
           }
         });
       }

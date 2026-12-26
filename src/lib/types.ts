@@ -110,6 +110,7 @@ export interface ShiftEntry {
   entryTime?: string | null; // Horário de entrada individual alterado para este dia (opcional)
   breakTime?: string | null; // Intervalo individual alterado para este dia (opcional)
   exitTime?: string | null; // Horário de saída individual alterado para este dia (opcional)
+  workSector?: string | null; // Lugar / setor na loja individual alterado para este dia (opcional)
 }
 
 export interface DepartmentInfo {
