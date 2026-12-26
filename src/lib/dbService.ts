@@ -729,12 +729,15 @@ export async function getShiftsForMonth(
       });
 
       if (shifts.length > 0) {
-        return shifts.map((s) => ({
+        return shifts.map((s: any) => ({
           id: s.id,
           employeeId: s.employeeId,
           date: s.date.toISOString().slice(0, 10),
           status: s.status as ShiftStatus,
-          notes: s.notes
+          notes: s.notes,
+          entryTime: s.entryTime ?? null,
+          breakTime: s.breakTime ?? null,
+          exitTime: s.exitTime ?? null
         }));
       }
     } catch (e) {
@@ -760,14 +763,23 @@ export async function saveOrUpdateShift(
   employeeId: string,
   date: string,
   status: ShiftStatus,
-  notes?: string | null
+  notes?: string | null,
+  customHours?: {
+    entryTime?: string | null;
+    breakTime?: string | null;
+    exitTime?: string | null;
+  }
 ): Promise<ShiftEntry> {
   const dateObj = new Date(`${date}T00:00:00.000Z`);
+  const isWork = status === 'TRABALHO';
+  const normEntry = isWork && customHours?.entryTime?.trim() ? customHours.entryTime.trim() : null;
+  const normBreak = isWork && customHours?.breakTime?.trim() ? customHours.breakTime.trim() : null;
+  const normExit = isWork && customHours?.exitTime?.trim() ? customHours.exitTime.trim() : null;
 
   const prisma = getPrismaClient();
   if (prisma && (await isDbAvailable())) {
     try {
-      const updated = await prisma.shiftSchedule.upsert({
+      const updated = await (prisma.shiftSchedule as any).upsert({
         where: {
           employeeId_date: {
             employeeId,
@@ -776,13 +788,19 @@ export async function saveOrUpdateShift(
         },
         update: {
           status: status as unknown as PrismaShiftStatus,
-          notes
+          notes,
+          entryTime: normEntry,
+          breakTime: normBreak,
+          exitTime: normExit
         },
         create: {
           employeeId,
           date: dateObj,
           status: status as unknown as PrismaShiftStatus,
-          notes
+          notes,
+          entryTime: normEntry,
+          breakTime: normBreak,
+          exitTime: normExit
         }
       });
 
@@ -791,7 +809,10 @@ export async function saveOrUpdateShift(
         employeeId: updated.employeeId,
         date: updated.date.toISOString().slice(0, 10),
         status: updated.status as ShiftStatus,
-        notes: updated.notes
+        notes: updated.notes,
+        entryTime: updated.entryTime ?? normEntry,
+        breakTime: updated.breakTime ?? normBreak,
+        exitTime: updated.exitTime ?? normExit
       };
     } catch (e) {
       console.warn('Erro ao salvar turno no Prisma, persistindo em arquivo permanente:', e);
@@ -806,7 +827,10 @@ export async function saveOrUpdateShift(
     employeeId,
     date,
     status,
-    notes
+    notes,
+    entryTime: normEntry,
+    breakTime: normBreak,
+    exitTime: normExit
   };
 
   if (index >= 0) {
@@ -825,7 +849,11 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
     try {
       for (const shift of shifts) {
         const dateObj = new Date(`${shift.date}T00:00:00.000Z`);
-        await prisma.shiftSchedule.upsert({
+        const isWork = shift.status === 'TRABALHO';
+        const normEntry = isWork && shift.entryTime?.trim() ? shift.entryTime.trim() : null;
+        const normBreak = isWork && shift.breakTime?.trim() ? shift.breakTime.trim() : null;
+        const normExit = isWork && shift.exitTime?.trim() ? shift.exitTime.trim() : null;
+        await (prisma.shiftSchedule as any).upsert({
           where: {
             employeeId_date: {
               employeeId: shift.employeeId,
@@ -834,13 +862,19 @@ export async function saveBatchShifts(shifts: ShiftEntry[]): Promise<void> {
           },
           update: {
             status: shift.status as unknown as PrismaShiftStatus,
-            notes: shift.notes
+            notes: shift.notes,
+            entryTime: normEntry,
+            breakTime: normBreak,
+            exitTime: normExit
           },
           create: {
             employeeId: shift.employeeId,
             date: dateObj,
             status: shift.status as unknown as PrismaShiftStatus,
-            notes: shift.notes
+            notes: shift.notes,
+            entryTime: normEntry,
+            breakTime: normBreak,
+            exitTime: normExit
           }
         });
       }

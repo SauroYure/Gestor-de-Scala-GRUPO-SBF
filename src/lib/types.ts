@@ -18,6 +18,27 @@ export function classifyShiftPeriod(emp: Pick<EmployeeInfo, 'role' | 'entryTime'
   }
   return 'abertura';
 }
+
+/**
+ * Classifica Abertura vs Fechamento para um DIA específico da escala,
+ * respeitando a jornada individual alterada daquele dia (se houver).
+ */
+export function classifyShiftPeriodForDay(
+  emp: Pick<EmployeeInfo, 'role' | 'entryTime'>,
+  shift?: Pick<ShiftEntry, 'entryTime'> | null
+): 'abertura' | 'fechamento' {
+  const customEntry = (shift?.entryTime || '').trim();
+  if (customEntry) {
+    const match = customEntry.match(/^(\d{1,2})/);
+    if (match) {
+      const hour = parseInt(match[1], 10);
+      if (!Number.isNaN(hour)) {
+        return hour < 12 ? 'abertura' : 'fechamento';
+      }
+    }
+  }
+  return classifyShiftPeriod(emp);
+}
 export type ScheduleRegime = '5x2';
 export type UserRole = 'SUPER_ADMIN' | 'STORE_USER';
 
@@ -86,6 +107,9 @@ export interface ShiftEntry {
   date: string; // YYYY-MM-DD
   status: ShiftStatus;
   notes?: string | null;
+  entryTime?: string | null; // Horário de entrada individual alterado para este dia (opcional)
+  breakTime?: string | null; // Intervalo individual alterado para este dia (opcional)
+  exitTime?: string | null; // Horário de saída individual alterado para este dia (opcional)
 }
 
 export interface DepartmentInfo {

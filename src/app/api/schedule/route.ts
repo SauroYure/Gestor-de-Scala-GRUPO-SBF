@@ -92,6 +92,9 @@ export async function POST(request: NextRequest) {
       endDate,
       status,
       notes,
+      entryTime,
+      breakTime,
+      exitTime,
       year,
       month,
       storeId,
@@ -149,13 +152,23 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const customHours =
+      status === 'TRABALHO'
+        ? {
+            entryTime: typeof entryTime === 'string' && entryTime.trim() ? entryTime.trim() : null,
+            breakTime: typeof breakTime === 'string' && breakTime.trim() ? breakTime.trim() : null,
+            exitTime: typeof exitTime === 'string' && exitTime.trim() ? exitTime.trim() : null
+          }
+        : { entryTime: null, breakTime: null, exitTime: null };
+
     let updatedShifts: ShiftEntry[] = [];
     if (datesToUpdate.length === 1) {
       const updatedShift = await saveOrUpdateShift(
         employeeId,
         datesToUpdate[0],
         status as ShiftStatus,
-        notes
+        notes,
+        customHours
       );
       updatedShifts = [updatedShift];
     } else {
@@ -163,7 +176,10 @@ export async function POST(request: NextRequest) {
         employeeId,
         date: d,
         status: status as ShiftStatus,
-        notes: notes ?? null
+        notes: notes ?? null,
+        entryTime: customHours.entryTime,
+        breakTime: customHours.breakTime,
+        exitTime: customHours.exitTime
       }));
       await saveBatchShifts(batchEntries);
       updatedShifts = batchEntries;

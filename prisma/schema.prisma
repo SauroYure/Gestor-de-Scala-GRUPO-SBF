@@ -65,6 +65,9 @@ model ShiftSchedule {
   date       DateTime    @db.Date
   status     ShiftStatus
   notes      String?
+  entryTime  String?
+  breakTime  String?
+  exitTime   String?
 
   @@unique([employeeId, date])
   @@index([date])

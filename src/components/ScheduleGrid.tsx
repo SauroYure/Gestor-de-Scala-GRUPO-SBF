@@ -8,7 +8,7 @@ import {
   CLTComplianceReport,
   SHIFT_LABELS,
   isAbsenceStatus,
-  classifyShiftPeriod
+  classifyShiftPeriodForDay
 } from '@/lib/types';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import {
@@ -30,7 +30,8 @@ import {
   CalendarRange,
   Sun,
   Moon,
-  MapPin
+  MapPin,
+  RotateCcw
 } from 'lucide-react';
 
 interface ScheduleGridProps {
@@ -49,7 +50,8 @@ interface ScheduleGridProps {
     date: string,
     newStatus: ShiftStatus,
     notes?: string | null,
-    range?: { startDate: string; endDate: string }
+    range?: { startDate: string; endDate: string },
+    customHours?: { entryTime?: string | null; breakTime?: string | null; exitTime?: string | null }
   ) => Promise<void>;
   onRegenerateSchedule?: () => Promise<void>;
   onEditEmployee?: (employee: EmployeeInfo) => void;
@@ -59,6 +61,16 @@ const WEEKDAY_NAMES_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTH_NAMES_PT = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+];
+
+const DAILY_HOURS_PRESETS = [
+  { label: '08:50–18:05', entry: '08:50', breakT: '13:00 - 14:00', exit: '18:05' },
+  { label: '09:00–18:15', entry: '09:00', breakT: '13:00 - 14:00', exit: '18:15' },
+  { label: '09:50–19:05', entry: '09:50', breakT: '14:00 - 15:00', exit: '19:05' },
+  { label: '10:50–19:50', entry: '10:50', breakT: '14:30 - 15:30', exit: '19:50' },
+  { label: '12:30–21:30', entry: '12:30', breakT: '16:00 - 17:00', exit: '21:30' },
+  { label: '13:27–22:30', entry: '13:27', breakT: '17:00 - 18:00', exit: '22:30' },
+  { label: '14:27–23:30', entry: '14:27', breakT: '18:00 - 19:00', exit: '23:30' }
 ];
 
 export default function ScheduleGrid({
@@ -84,9 +96,15 @@ export default function ScheduleGrid({
     employeeName: string;
     employeeHours?: string;
     employeeSector?: string | null;
+    defaultEntry: string;
+    defaultBreak: string;
+    defaultExit: string;
   } | null>(null);
   const [cellNotes, setCellNotes] = useState('');
   const [pendingStatus, setPendingStatus] = useState<ShiftStatus | null>(null);
+  const [dayEntryTime, setDayEntryTime] = useState('');
+  const [dayBreakTime, setDayBreakTime] = useState('');
+  const [dayExitTime, setDayExitTime] = useState('');
   const [rangeStartDate, setRangeStartDate] = useState('');
   const [rangeEndDate, setRangeEndDate] = useState('');
   const [rangeError, setRangeError] = useState<string | null>(null);
@@ -123,7 +141,7 @@ export default function ScheduleGrid({
       const shift = shiftMap.get(`${emp.id}_${day.dateStr}`);
       if (shift && shift.status === 'TRABALHO') {
         workingCount++;
-        if (classifyShiftPeriod(emp) === 'abertura') {
+        if (classifyShiftPeriodForDay(emp, shift) === 'abertura') {
           aberturaCount++;
         } else {
           fechamentoCount++;
@@ -159,13 +177,58 @@ export default function ScheduleGrid({
       return;
     }
 
+    // Para Trabalho (T), permite editar individualmente a jornada (Entrada, Intervalo e Saída) deste dia
+    if (newStatus === 'TRABALHO') {
+      setPendingStatus('TRABALHO');
+      setRangeError(null);
+      return;
+    }
+
     setIsUpdating(true);
     try {
       await onUpdateShift(
         selectedCell.employeeId,
         selectedCell.date,
         newStatus,
-        cellNotes.trim() || null
+        cellNotes.trim() || null,
+        undefined,
+        { entryTime: null, breakTime: null, exitTime: null }
+      );
+      setSelectedCell(null);
+      setPendingStatus(null);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleSaveWorkDayShift = async () => {
+    if (!selectedCell) return;
+    const trimmedEntry = dayEntryTime.trim();
+    const trimmedBreak = dayBreakTime.trim();
+    const trimmedExit = dayExitTime.trim();
+
+    const isSameAsDefault =
+      trimmedEntry === selectedCell.defaultEntry &&
+      trimmedBreak === selectedCell.defaultBreak &&
+      trimmedExit === selectedCell.defaultExit;
+
+    const customHours = isSameAsDefault
+      ? { entryTime: null, breakTime: null, exitTime: null }
+      : {
+          entryTime: trimmedEntry || selectedCell.defaultEntry,
+          breakTime: trimmedBreak || selectedCell.defaultBreak,
+          exitTime: trimmedExit || selectedCell.defaultExit
+        };
+
+    setIsUpdating(true);
+    try {
+      await onUpdateShift(
+        selectedCell.employeeId,
+        selectedCell.date,
+        'TRABALHO',
+        cellNotes.trim() || null,
+        undefined,
+        customHours
       );
       setSelectedCell(null);
       setPendingStatus(null);
@@ -427,7 +490,16 @@ export default function ScheduleGrid({
                       if (status === 'FOLGA' || status === 'FOLGA_DOMINGO') totalOff++;
                       if (day.isSun && status === 'FOLGA_DOMINGO') sundayOff++;
 
-                      const shiftHoursText = `${empEntry} às ${empExit} (Int: ${empBreak})`;
+                      const hasCustomDayHours =
+                        status === 'TRABALHO' &&
+                        Boolean(shift?.entryTime || shift?.breakTime || shift?.exitTime);
+                      const effectiveEntry =
+                        hasCustomDayHours && shift?.entryTime ? shift.entryTime : empEntry;
+                      const effectiveBreak =
+                        hasCustomDayHours && shift?.breakTime ? shift.breakTime : empBreak;
+                      const effectiveExit =
+                        hasCustomDayHours && shift?.exitTime ? shift.exitTime : empExit;
+                      const shiftHoursText = `${effectiveEntry} às ${effectiveExit} (Int: ${effectiveBreak})`;
 
                       return (
                         <td
@@ -449,10 +521,18 @@ export default function ScheduleGrid({
                                 notes: shift?.notes,
                                 employeeName: emp.name,
                                 employeeHours: shiftHoursText,
-                                employeeSector: emp.workSector || null
+                                employeeSector: emp.workSector || null,
+                                defaultEntry: empEntry,
+                                defaultBreak: empBreak,
+                                defaultExit: empExit
                               });
                               setCellNotes(shift?.notes || '');
-                              setPendingStatus(isAbsenceStatus(status) ? status : null);
+                              setDayEntryTime(effectiveEntry);
+                              setDayBreakTime(effectiveBreak);
+                              setDayExitTime(effectiveExit);
+                              setPendingStatus(
+                                status === 'TRABALHO' || isAbsenceStatus(status) ? status : null
+                              );
                               setRangeStartDate(day.dateStr);
                               setRangeEndDate(day.dateStr);
                               setRangeError(null);
@@ -465,10 +545,20 @@ export default function ScheduleGrid({
                                   ? ' (Folga Fixa)'
                                   : ' (2ª Folga — Empresa)'
                                 : ''
-                            }${status === 'TRABALHO' ? ` • Horário: ${shiftHoursText}` : ''}${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
-                            className={`w-7 h-7 mx-auto flex items-center justify-center rounded-md text-xs font-mono font-semibold border transition-all duration-150 hover:scale-105 active:scale-95 shadow-sm relative shift-badge shift-badge-${status} ${badgeInfo.bgClass} ${badgeInfo.textClass}`}
+                            }${status === 'TRABALHO' ? ` • ${hasCustomDayHours ? 'Jornada alterada neste dia' : 'Horário'}: ${shiftHoursText}` : ''}${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
+                            className={`w-7 h-7 mx-auto flex items-center justify-center rounded-md text-xs font-mono font-semibold border transition-all duration-150 hover:scale-105 active:scale-95 shadow-sm relative shift-badge shift-badge-${status} ${
+                              hasCustomDayHours
+                                ? 'bg-[#FFC400]/15 border-[#FFC400]/70 text-[#FFC400] hover:border-[#FFC400]'
+                                : `${badgeInfo.bgClass} ${badgeInfo.textClass}`
+                            }`}
                           >
                             {badgeInfo.code}
+                            {hasCustomDayHours && (
+                              <span
+                                className="absolute -top-1 -left-1 w-2 h-2 rounded-full bg-[#FFC400] border border-[#050608]"
+                                title={`Horário alterado neste dia: ${shiftHoursText}`}
+                              />
+                            )}
                             {shift?.notes && !shift.notes.startsWith('Turno:') && !shift.notes.includes('Loja Fechada') && (
                               <span
                                 className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#1683FF] border border-[#050608]"
@@ -476,6 +566,14 @@ export default function ScheduleGrid({
                               />
                             )}
                           </button>
+                          {hasCustomDayHours && (
+                            <div
+                              className="text-[8.5px] font-mono font-semibold text-[#FFC400] leading-none mt-0.5 tracking-tighter"
+                              title={`Jornada alterada: ${shiftHoursText}`}
+                            >
+                              {effectiveEntry}
+                            </div>
+                          )}
                         </td>
                       );
                     })}
@@ -696,6 +794,11 @@ export default function ScheduleGrid({
                       </span>
                       <div className="text-left">
                         <span className="font-sans font-medium text-xs block">{info.label}</span>
+                        {typedKey === 'TRABALHO' && (
+                          <span className="text-[10px] text-[#FFC400]/90">
+                            Permite alterar a jornada (horários) deste dia
+                          </span>
+                        )}
                         {isAbsence && (
                           <span className="text-[10px] text-[#9CA3AF]">
                             Permite definir data de início e fim
@@ -708,6 +811,110 @@ export default function ScheduleGrid({
                 );
               })}
             </div>
+
+            {/* JORNADA INDIVIDUAL DE TRABALHO DESTE DIA (ENTRADA, INTERVALO E SAÍDA) */}
+            {pendingStatus === 'TRABALHO' && (
+              <div className="p-3.5 rounded-xl bg-[#11161D] border border-[#FFC400]/35 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F7FA]">
+                    <Clock className="w-4 h-4 text-[#FFC400]" />
+                    <span>Jornada de Trabalho deste Dia</span>
+                  </div>
+                  {(dayEntryTime.trim() !== selectedCell.defaultEntry ||
+                    dayBreakTime.trim() !== selectedCell.defaultBreak ||
+                    dayExitTime.trim() !== selectedCell.defaultExit) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDayEntryTime(selectedCell.defaultEntry);
+                        setDayBreakTime(selectedCell.defaultBreak);
+                        setDayExitTime(selectedCell.defaultExit);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[#FFC400]/15 text-[#FFC400] hover:bg-[#FFC400]/25 border border-[#FFC400]/35 transition"
+                      title="Voltar ao horário padrão do colaborador"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Restaurar padrão
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-medium text-[#00C781] block">
+                      Entrada
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="09:50"
+                      value={dayEntryTime}
+                      onChange={(e) => setDayEntryTime(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-[#050608] text-[#F5F7FA] border border-[#252B35] hover:border-[#00C781]/50 rounded-lg focus:outline-none focus:border-[#00C781] transition"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-medium text-[#FFC400] block">
+                      Intervalo
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="14:00 - 15:00"
+                      value={dayBreakTime}
+                      onChange={(e) => setDayBreakTime(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-[#050608] text-[#F5F7FA] border border-[#252B35] hover:border-[#FFC400]/50 rounded-lg focus:outline-none focus:border-[#FFC400] transition"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-medium text-[#38BDF8] block">
+                      Saída
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="19:05"
+                      value={dayExitTime}
+                      onChange={(e) => setDayExitTime(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-[#050608] text-[#F5F7FA] border border-[#252B35] hover:border-[#38BDF8]/50 rounded-lg focus:outline-none focus:border-[#38BDF8] transition"
+                    />
+                  </div>
+                </div>
+
+                {/* Atalhos rápidos de jornada para este dia */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-medium text-[#9CA3AF] block">
+                    Atalhos rápidos para este dia:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DAILY_HOURS_PRESETS.map((preset) => {
+                      const isActive =
+                        dayEntryTime.trim() === preset.entry &&
+                        dayExitTime.trim() === preset.exit;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setDayEntryTime(preset.entry);
+                            setDayBreakTime(preset.breakT);
+                            setDayExitTime(preset.exit);
+                          }}
+                          className={`px-2 py-1 rounded-md text-[10.5px] font-mono border transition ${
+                            isActive
+                              ? 'bg-[#FFC400]/20 border-[#FFC400] text-[#FFC400] font-semibold'
+                              : 'bg-[#0D1117] border-[#252B35] text-[#9CA3AF] hover:text-[#F5F7FA] hover:border-[#FFC400]/40'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <p className="text-[10.5px] text-[#9CA3AF]/80">
+                  Esta alteração muda o horário <strong className="text-[#F5F7FA]">somente neste dia</strong>, mantendo o horário padrão do colaborador ({selectedCell.defaultEntry} às {selectedCell.defaultExit}) nos demais dias.
+                </p>
+              </div>
+            )}
 
             {/* PERÍODO (DATA DE INÍCIO E FIM) PARA FÉRIAS, ATESTADO E AFASTAMENTO */}
             {pendingStatus && isAbsenceStatus(pendingStatus) && (
@@ -785,9 +992,11 @@ export default function ScheduleGrid({
                 className="w-full px-3 py-2 text-xs bg-[#11161D] text-[#F5F7FA] placeholder-[#9CA3AF]/40 border border-[#252B35] hover:border-[#252B35]/80 rounded-xl focus:outline-none focus:border-[#E31B23] transition"
               />
               <p className="text-[10.5px] text-[#9CA3AF]/70">
-                {pendingStatus && isAbsenceStatus(pendingStatus)
-                  ? 'Defina as datas acima e clique em "Aplicar Período" para salvar.'
-                  : 'Clique em Trabalho, Folga ou Folga Domingo para aplicar no dia, ou escolha Férias / Atestado / Afastamento para definir o período.'}
+                {pendingStatus === 'TRABALHO'
+                  ? 'Ajuste a jornada do dia acima (se necessário) e clique em "Salvar Turno e Jornada".'
+                  : pendingStatus && isAbsenceStatus(pendingStatus)
+                    ? 'Defina as datas acima e clique em "Aplicar" para salvar o período.'
+                    : 'Clique em Folga ou Folga Domingo para aplicar no dia, em Trabalho para ajustar a jornada deste dia, ou em Férias / Atestado / Afastamento para definir período.'}
               </p>
             </div>
 
@@ -804,6 +1013,16 @@ export default function ScheduleGrid({
               >
                 Cancelar
               </button>
+              {pendingStatus === 'TRABALHO' && (
+                <button
+                  type="button"
+                  disabled={isUpdating}
+                  onClick={handleSaveWorkDayShift}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#E31B23] hover:bg-[#B91C1C] rounded-lg transition shadow-sm disabled:opacity-50"
+                >
+                  {isUpdating ? 'Salvando...' : 'Salvar Turno e Jornada'}
+                </button>
+              )}
               {pendingStatus && isAbsenceStatus(pendingStatus) && (
                 <button
                   type="button"

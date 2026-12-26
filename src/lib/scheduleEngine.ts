@@ -1162,7 +1162,10 @@ export function copyWeekSchedule({
             employeeId: emp.id,
             date: dStr,
             status: current?.status || 'TRABALHO',
-            notes: cleanNotes
+            notes: cleanNotes,
+            entryTime: current?.entryTime ?? null,
+            breakTime: current?.breakTime ?? null,
+            exitTime: current?.exitTime ?? null
           });
         }
       }

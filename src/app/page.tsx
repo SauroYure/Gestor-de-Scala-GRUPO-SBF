@@ -10,7 +10,8 @@ import {
   ShiftStatus,
   CLTComplianceReport,
   SHIFT_LABELS,
-  classifyShiftPeriod
+  classifyShiftPeriod,
+  classifyShiftPeriodForDay
 } from '@/lib/types';
 import ScheduleGrid from '@/components/ScheduleGrid';
 import EmployeeManagerModal from '@/components/EmployeeManagerModal';
@@ -429,13 +430,14 @@ export default function HomePage() {
     }
   };
 
-  // Atualizar turno individual ou período (Férias, Atestado, Afastamento)
+  // Atualizar turno individual, jornada do dia ou período (Férias, Atestado, Afastamento)
   const handleUpdateShift = async (
     employeeId: string,
     date: string,
     newStatus: ShiftStatus,
     notes?: string | null,
-    range?: { startDate: string; endDate: string }
+    range?: { startDate: string; endDate: string },
+    customHours?: { entryTime?: string | null; breakTime?: string | null; exitTime?: string | null }
   ) => {
     try {
       const res = await authFetch('/api/schedule', {
@@ -448,6 +450,9 @@ export default function HomePage() {
           endDate: range?.endDate,
           status: newStatus,
           notes: notes || undefined,
+          entryTime: customHours?.entryTime ?? undefined,
+          breakTime: customHours?.breakTime ?? undefined,
+          exitTime: customHours?.exitTime ?? undefined,
           year: selectedYear,
           month: selectedMonth,
           storeId: selectedStoreId || undefined,
@@ -465,7 +470,10 @@ export default function HomePage() {
                   employeeId,
                   date,
                   status: newStatus,
-                  notes: notes || null
+                  notes: notes || null,
+                  entryTime: customHours?.entryTime ?? null,
+                  breakTime: customHours?.breakTime ?? null,
+                  exitTime: customHours?.exitTime ?? null
                 }
               ];
 
@@ -519,10 +527,15 @@ export default function HomePage() {
           return `${d}/${m}/${y}`;
         };
 
+        const hasCustomDayHours = Boolean(
+          customHours?.entryTime || customHours?.breakTime || customHours?.exitTime
+        );
         const successText =
           range && savedShifts.length > 1
             ? `${SHIFT_LABELS[newStatus]?.label || newStatus} aplicada de ${formatBrDate(range.startDate)} até ${formatBrDate(range.endDate)} (${savedShifts.length} dias)!`
-            : 'Alteração de folga/turno salva com sucesso!';
+            : hasCustomDayHours
+              ? `Jornada individual (${customHours?.entryTime || ''} às ${customHours?.exitTime || ''}) salva para ${formatBrDate(date)}!`
+              : 'Alteração de folga/turno salva com sucesso!';
 
         setFeedbackMessage({
           type: 'success',
@@ -572,9 +585,9 @@ export default function HomePage() {
     const nowStr = format(new Date(), 'dd/MM/yyyy HH:mm', { locale: ptBR });
 
     // Mapeamento de turnos para consulta rápida
-    const shiftLookup = new Map<string, ShiftStatus>();
+    const shiftLookup = new Map<string, ShiftEntry>();
     shifts.forEach((s) => {
-      shiftLookup.set(`${s.employeeId}_${s.date}`, s.status);
+      shiftLookup.set(`${s.employeeId}_${s.date}`, s);
     });
 
     const csvLines: string[] = [];
@@ -690,15 +703,20 @@ export default function HomePage() {
         const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
         const dayDate = new Date(selectedYear, selectedMonth - 1, dayNum);
         const isSun = dayDate.getDay() === 0;
-        const status = shiftLookup.get(`${emp.id}_${dateStr}`) || 'TRABALHO';
+        const shiftEntry = shiftLookup.get(`${emp.id}_${dateStr}`);
+        const status = shiftEntry?.status || 'TRABALHO';
 
-        const isAbertura = classifyShiftPeriod(emp) === 'abertura';
+        const isAbertura = classifyShiftPeriodForDay(emp, shiftEntry) === 'abertura';
+        const customRangeTag =
+          shiftEntry?.entryTime || shiftEntry?.exitTime
+            ? ` (${shiftEntry?.entryTime || empEntry}-${shiftEntry?.exitTime || empExit})`
+            : '';
         if (status === 'TRABALHO') {
           workCount++;
           dailyCoverageCounts[dayNum - 1]++;
           if (isAbertura) dailyAberturaCounts[dayNum - 1]++;
           else dailyFechamentoCounts[dayNum - 1]++;
-          rowCols.push(escapeCsv('T'));
+          rowCols.push(escapeCsv(`T${customRangeTag}`));
         } else if (status === 'FOLGA_DOMINGO') {
           sundayOffCount++;
           rowCols.push(escapeCsv('FD'));
