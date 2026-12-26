@@ -20,6 +20,7 @@ import LoginScreen from '@/components/LoginScreen';
 import AccessManagerModal from '@/components/AccessManagerModal';
 import TeamManagerModal from '@/components/TeamManagerModal';
 import CopyWeekModal from '@/components/CopyWeekModal';
+import AdminDataModal from '@/components/AdminDataModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
@@ -37,7 +38,8 @@ import {
   saveLocalStoreOverride,
   mergeStoresWithLocalOverrides,
   saveLocalViewState,
-  loadLocalViewState
+  loadLocalViewState,
+  appendLocalAuditLog
 } from '@/lib/localShiftStore';
 import {
   Calendar,
@@ -63,7 +65,8 @@ import {
   Settings2,
   Copy,
   Sun,
-  Moon
+  Moon,
+  Database
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -85,6 +88,7 @@ export default function HomePage() {
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
+  const [isAdminDataModalOpen, setIsAdminDataModalOpen] = useState(false);
   const [isCopyWeekModalOpen, setIsCopyWeekModalOpen] = useState(false);
 
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
@@ -172,6 +176,7 @@ export default function HomePage() {
     setComplianceReport(null);
     setIsStoreModalOpen(false);
     setIsAccessModalOpen(false);
+    setIsAdminDataModalOpen(false);
     setIsEmployeeModalOpen(false);
   };
 
@@ -412,6 +417,9 @@ export default function HomePage() {
         if (selectedStoreId) {
           saveLocalBatchShifts(selectedStoreId, selectedYear, selectedMonth, generatedShifts);
         }
+        if (data.auditLog) {
+          appendLocalAuditLog(data.auditLog);
+        }
         setComplianceReport(data.complianceReport || null);
         setFeedbackMessage({
           type: 'success',
@@ -468,6 +476,9 @@ export default function HomePage() {
 
       if (res.ok) {
         const data = await res.json();
+        if (data.auditLog) {
+          appendLocalAuditLog(data.auditLog);
+        }
         const savedShifts: ShiftEntry[] =
           Array.isArray(data.updatedShifts) && data.updatedShifts.length > 0
             ? data.updatedShifts
@@ -1059,17 +1070,28 @@ export default function HomePage() {
             </div>
           )}
 
-          {/* BOTÃO GERENCIAR ACESSOS (EXCLUSIVO PROGRAMADOR) */}
+          {/* BOTÕES EXCLUSIVOS DO PROGRAMADOR: DADOS & HISTÓRICO + ACESSOS */}
           {isSuperAdmin && (
-            <button
-              type="button"
-              onClick={() => setIsAccessModalOpen(true)}
-              className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0D1117] border border-[#00C781]/35 hover:border-[#00C781] hover:bg-[#00C781]/10 text-[#00C781] text-xs font-semibold transition shadow-sm"
-              title="Gerenciar e-mails e senhas de cada loja"
-            >
-              <KeyRound className="w-4 h-4" />
-              <span>Acessos</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setIsAdminDataModalOpen(true)}
+                className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0D1117] border border-[#38BDF8]/35 hover:border-[#38BDF8] hover:bg-[#38BDF8]/10 text-[#38BDF8] text-xs font-semibold transition shadow-sm"
+                title="Central de Dados, Histórico de Alterações e Backup Completo (Exclusivo Programador)"
+              >
+                <Database className="w-4 h-4" />
+                <span>Dados & Histórico</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAccessModalOpen(true)}
+                className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#0D1117] border border-[#00C781]/35 hover:border-[#00C781] hover:bg-[#00C781]/10 text-[#00C781] text-xs font-semibold transition shadow-sm"
+                title="Gerenciar e-mails e senhas de cada loja"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>Acessos</span>
+              </button>
+            </>
           )}
 
           {/* NAVEGAÇÃO DE MÊS & ANO */}
@@ -1635,6 +1657,23 @@ export default function HomePage() {
         <AccessManagerModal
           isOpen={isAccessModalOpen}
           onClose={() => setIsAccessModalOpen(false)}
+        />
+      )}
+
+      {/* CENTRAL DE DADOS, AUDITORIA & BACKUP COMPLETO (EXCLUSIVO PROGRAMADOR) */}
+      {isSuperAdmin && (
+        <AdminDataModal
+          isOpen={isAdminDataModalOpen}
+          onClose={() => setIsAdminDataModalOpen(false)}
+          onJumpToStore={(storeId) => {
+            setSelectedStoreId(storeId);
+            setSelectedDeptId('');
+          }}
+          onDataRestored={async () => {
+            await loadStores();
+            await loadDepartments(selectedStoreId);
+            await loadScheduleData();
+          }}
         />
       )}
     </main>

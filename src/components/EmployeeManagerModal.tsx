@@ -11,6 +11,7 @@ import {
   isAbsenceStatus
 } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
+import { appendLocalAuditLog } from '@/lib/localShiftStore';
 import {
   UserPlus,
   Trash2,
@@ -278,6 +279,7 @@ export default function EmployeeManagerModal({
 
         const data = await res.json();
         if (res.ok) {
+          if (data.auditLog) appendLocalAuditLog(data.auditLog);
           const scheduleUpdated = Array.isArray(data.updatedShifts) && data.updatedShifts.length > 0;
           setSuccessMessage(
             scheduleUpdated
@@ -323,6 +325,7 @@ export default function EmployeeManagerModal({
 
         const data = await res.json();
         if (res.ok) {
+          if (data.auditLog) appendLocalAuditLog(data.auditLog);
           setSuccessMessage(`Colaborador "${data.employee.name}" cadastrado e escala 5x2 gerada automaticamente!`);
           resetForm();
           if (onEmployeeSaved && data.employee) {
@@ -354,6 +357,8 @@ export default function EmployeeManagerModal({
         method: 'DELETE'
       });
       if (res.ok) {
+        const delData = await res.json().catch(() => ({}));
+        if (delData?.auditLog) appendLocalAuditLog(delData.auditLog);
         if (editingId === id) resetForm();
         if (onEmployeeDeleted) {
           onEmployeeDeleted(id);

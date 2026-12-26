@@ -220,12 +220,12 @@ function groupShiftsByMonth(shifts: ShiftEntry[]): Map<string, ShiftEntry[]> {
  */
 export async function persistDatabaseToCloud(
   db: DatabaseSchema,
-  options: { syncCore?: boolean; shiftMonths?: string[]; syncAllMonths?: boolean } = {}
+  options: { syncCore?: boolean; shiftMonths?: string[]; syncAllMonths?: boolean; syncAudit?: boolean } = {}
 ): Promise<boolean> {
   if (!isCloudSyncEnabled()) return false;
   if (Date.now() < cloudUnavailableUntil) return false;
 
-  const { syncCore = true, shiftMonths, syncAllMonths = false } = options;
+  const { syncCore = true, shiftMonths, syncAllMonths = false, syncAudit = false } = options;
   const updatedAt = db.lastUpdated || new Date().toISOString();
 
   try {
@@ -264,6 +264,13 @@ export async function persistDatabaseToCloud(
       }
     }
 
+    if (syncAudit || syncCore || monthsToWrite.length > 0) {
+      const logs = Array.isArray(db.auditLogs) ? db.auditLogs : [];
+      if (logs.length > 0 || syncAudit) {
+        await writeCloudKey('audit_logs', JSON.stringify(logs), updatedAt);
+      }
+    }
+
     return ok;
   } catch (err: any) {
     lastCloudError = err?.message || 'Erro ao persistir na Vercel Storage';
@@ -279,19 +286,19 @@ export async function persistDatabaseToCloud(
 export async function hydrateDatabaseFromCloud(
   currentDb: DatabaseSchema,
   applyMergedDb: (next: DatabaseSchema) => void,
-  options: { targetMonth?: string; force?: boolean } = {}
+  options: { targetMonth?: string; force?: boolean; loadAllMonths?: boolean; loadAudit?: boolean } = {}
 ): Promise<boolean> {
   if (!isCloudSyncEnabled()) return false;
   if (Date.now() < cloudUnavailableUntil) return false;
 
-  const { targetMonth, force = false } = options;
+  const { targetMonth, force = false, loadAllMonths = false, loadAudit = false } = options;
   const now = Date.now();
-  const needCore = force || now - lastCoreHydrateAt > CORE_HYDRATE_TTL_MS;
+  const needCore = force || loadAllMonths || now - lastCoreHydrateAt > CORE_HYDRATE_TTL_MS;
   const needMonth =
     Boolean(targetMonth) &&
     (force || now - (loadedMonthsAt.get(targetMonth!) || 0) > CORE_HYDRATE_TTL_MS);
 
-  if (!needCore && !needMonth) {
+  if (!needCore && !needMonth && !loadAllMonths && !loadAudit) {
     return true;
   }
 
@@ -302,16 +309,18 @@ export async function hydrateDatabaseFromCloud(
       departments: [...(currentDb.departments || [])],
       employees: [...(currentDb.employees || [])],
       shifts: [...(currentDb.shifts || [])],
-      users: [...(currentDb.users || [])]
+      users: [...(currentDb.users || [])],
+      auditLogs: [...(currentDb.auditLogs || [])]
     };
 
     let updated = false;
+    let cloudMonthsList: string[] = [];
 
     if (needCore) {
       const coreRes = await readCloudKey('core');
       if (!coreRes.ok) return false;
       if (!coreRes.found) {
-        await persistDatabaseToCloud(currentDb, { syncCore: true, syncAllMonths: true });
+        await persistDatabaseToCloud(currentDb, { syncCore: true, syncAllMonths: true, syncAudit: true });
         return true;
       }
 
@@ -328,6 +337,9 @@ export async function hydrateDatabaseFromCloud(
       if (Array.isArray(parsedCore.users)) {
         nextDb.users = parsedCore.users;
       }
+      if (Array.isArray(parsedCore.months)) {
+        cloudMonthsList = parsedCore.months;
+      }
       if (parsedCore.lastUpdated) {
         nextDb.lastUpdated = parsedCore.lastUpdated;
       }
@@ -335,20 +347,39 @@ export async function hydrateDatabaseFromCloud(
       updated = true;
     }
 
-    if (needMonth && targetMonth) {
-      const monthRes = await readCloudKey(`shifts_${targetMonth}`);
+    const monthsToLoad = new Set<string>();
+    if (needMonth && targetMonth) monthsToLoad.add(targetMonth);
+    if (loadAllMonths) {
+      for (const mk of cloudMonthsList) {
+        if (mk) monthsToLoad.add(mk);
+      }
+    }
+
+    for (const ym of monthsToLoad) {
+      const monthRes = await readCloudKey(`shifts_${ym}`);
       if (monthRes.ok && monthRes.found && monthRes.value) {
         const cloudMonthShifts: ShiftEntry[] = JSON.parse(monthRes.value);
         if (Array.isArray(cloudMonthShifts)) {
           nextDb.shifts = [
-            ...nextDb.shifts.filter((s) => !s.date.startsWith(targetMonth)),
+            ...nextDb.shifts.filter((s) => !s.date.startsWith(ym)),
             ...cloudMonthShifts
           ];
-          loadedMonthsAt.set(targetMonth, Date.now());
+          loadedMonthsAt.set(ym, Date.now());
           updated = true;
         }
       } else if (monthRes.ok && !monthRes.found) {
-        loadedMonthsAt.set(targetMonth, Date.now());
+        loadedMonthsAt.set(ym, Date.now());
+      }
+    }
+
+    if (loadAudit) {
+      const auditRes = await readCloudKey('audit_logs');
+      if (auditRes.ok && auditRes.found && auditRes.value) {
+        const parsedLogs = JSON.parse(auditRes.value);
+        if (Array.isArray(parsedLogs)) {
+          nextDb.auditLogs = parsedLogs;
+          updated = true;
+        }
       }
     }
 

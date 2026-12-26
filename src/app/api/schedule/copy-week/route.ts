@@ -4,7 +4,7 @@ import { copyWeekSchedule } from '@/lib/scheduleEngine';
 import { validateCLTCompliance } from '@/lib/cltValidator';
 import { EmployeeInfo, ShiftEntry } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +73,17 @@ export async function POST(request: NextRequest) {
     });
 
     await saveBatchShifts(updatedShifts);
-    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: storeId || null,
+      action: 'COPY_WEEK',
+      entityName: `Copiar Semana (${monthKey})`,
+      summary: `Copiou semana ${sourceWeekIndex + 1} (${copyScope === 'weekdays' ? 'Seg–Sex' : 'Seg–Dom'}) em ${monthKey} para ${employees.length} colaborador(es)`,
+      details: { year, month, sourceWeekIndex, copyScope, departmentId: departmentId || null }
+    });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey], syncAudit: true });
 
     const complianceReport = validateCLTCompliance(employees, updatedShifts, {
       checkStoreCoverage: !departmentId
@@ -89,7 +99,8 @@ export async function POST(request: NextRequest) {
       month,
       shifts: updatedShifts,
       complianceReport,
-      cloudSaved
+      cloudSaved,
+      auditLog
     });
   } catch (error) {
     console.error('Erro na rota POST /api/schedule/copy-week:', error);

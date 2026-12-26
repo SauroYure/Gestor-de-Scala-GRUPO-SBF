@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { DepartmentInfo, StoreInfo } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
+import { appendLocalAuditLog } from '@/lib/localShiftStore';
 import {
   Building2,
   Plus,
@@ -74,6 +75,7 @@ export default function StoreSelectorModal({
 
       const data = await res.json();
       if (res.ok) {
+        if (data.auditLog) appendLocalAuditLog(data.auditLog);
         const accountEmail = data.storeAccount?.email || `${data.store.code.toLowerCase()}@gruposbf.com.br`;
         const usedPass = accessPassword.trim() || 'sbf@2026';
         const cloudInfo = data.cloudSaved

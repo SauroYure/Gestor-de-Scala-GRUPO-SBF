@@ -10,7 +10,7 @@ import {
 import { generateCLTSchedule } from '@/lib/scheduleEngine';
 import { ShiftEntry, isAbsenceStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, appendAuditLog } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,7 +113,17 @@ export async function POST(request: NextRequest) {
     });
     await saveBatchShifts(nextMonthShifts);
 
-    await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey] });
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: employee.storeId || authorizedStoreId || null,
+      action: 'EMPLOYEE_CREATE',
+      entityName: employee.name,
+      summary: `Cadastrou colaborador "${employee.name}" (${employee.matricula}) • ${employee.role || 'Sem cargo'}${employee.workSector ? ` • ${employee.workSector}` : ''} • ${employee.entryTime}–${employee.exitTime}`
+    });
+
+    await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey], syncAudit: true });
 
     return NextResponse.json({
       success: true,
@@ -121,7 +131,8 @@ export async function POST(request: NextRequest) {
       updatedShifts: employeeShifts,
       nextMonthShifts,
       nextYear,
-      nextMonth
+      nextMonth,
+      auditLog
     });
   } catch (error) {
     console.error('Erro na rota POST /api/employees:', error);
@@ -142,10 +153,15 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'ID do colaborador é obrigatório.' }, { status: 400 });
     }
 
+    const allBeforeDel = await getEmployees();
+    const targetEmpBeforeDel = allBeforeDel.find((e) => e.id === id);
+
     if (auth.user.role !== 'SUPER_ADMIN') {
-      const allEmployees = await getEmployees();
-      const targetEmp = allEmployees.find((e) => e.id === id);
-      if (targetEmp && targetEmp.storeId && targetEmp.storeId !== auth.user.storeId) {
+      if (
+        targetEmpBeforeDel &&
+        targetEmpBeforeDel.storeId &&
+        targetEmpBeforeDel.storeId !== auth.user.storeId
+      ) {
         return NextResponse.json(
           { error: 'Você só pode remover colaboradores da sua própria loja.' },
           { status: 403 }
@@ -154,10 +170,19 @@ export async function DELETE(request: NextRequest) {
     }
 
     const success = await deleteEmployee(id);
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: targetEmpBeforeDel?.storeId || auth.user.storeId || null,
+      action: 'EMPLOYEE_DELETE',
+      entityName: targetEmpBeforeDel?.name || id,
+      summary: `Removeu colaborador "${targetEmpBeforeDel?.name || id}"${targetEmpBeforeDel?.matricula ? ` (${targetEmpBeforeDel.matricula})` : ''}`
+    });
     if (success) {
-      await syncCloudAfterWrite({ syncCore: true });
+      await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
     }
-    return NextResponse.json({ success });
+    return NextResponse.json({ success, auditLog });
   } catch (error) {
     console.error('Erro na rota DELETE /api/employees:', error);
     return NextResponse.json({ error: 'Erro ao remover colaborador' }, { status: 500 });
@@ -346,19 +371,50 @@ export async function PUT(request: NextRequest) {
       });
       await saveBatchShifts(nextMonthShifts);
 
-      await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey] });
-    } else {
-      await syncCloudAfterWrite({ syncCore: true });
-    }
+      const auditLog = appendAuditLog({
+        actorEmail: auth.user.email,
+        actorName: auth.user.name,
+        actorRole: auth.user.role,
+        storeId: updated.storeId || null,
+        action: 'EMPLOYEE_UPDATE',
+        entityName: updated.name,
+        summary: `Editou colaborador "${updated.name}" (${updated.matricula}) • ${updated.role || 'Sem cargo'}${updated.workSector ? ` • ${updated.workSector}` : ''} • ${updated.entryTime}–${updated.exitTime} (escala atualizada)`
+      });
 
-    return NextResponse.json({
-      success: true,
-      employee: updated,
-      updatedShifts,
-      nextMonthShifts,
-      nextYear,
-      nextMonth
-    });
+      await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey], syncAudit: true });
+
+      return NextResponse.json({
+        success: true,
+        employee: updated,
+        updatedShifts,
+        nextMonthShifts,
+        nextYear,
+        nextMonth,
+        auditLog
+      });
+    } else {
+      const auditLog = appendAuditLog({
+        actorEmail: auth.user.email,
+        actorName: auth.user.name,
+        actorRole: auth.user.role,
+        storeId: updated.storeId || null,
+        action: 'EMPLOYEE_UPDATE',
+        entityName: updated.name,
+        summary: `Editou colaborador "${updated.name}" (${updated.matricula}) • ${updated.role || 'Sem cargo'}${updated.workSector ? ` • ${updated.workSector}` : ''} • ${updated.entryTime}–${updated.exitTime}`
+      });
+
+      await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+
+      return NextResponse.json({
+        success: true,
+        employee: updated,
+        updatedShifts,
+        nextMonthShifts,
+        nextYear,
+        nextMonth,
+        auditLog
+      });
+    }
   } catch (error) {
     console.error('Erro na rota PUT /api/employees:', error);
     return NextResponse.json({ error: 'Erro ao atualizar colaborador' }, { status: 500 });

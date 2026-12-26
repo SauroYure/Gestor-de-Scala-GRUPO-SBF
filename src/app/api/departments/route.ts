@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDepartments, createDepartment, updateDepartment, getEmployees } from '@/lib/dbService';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,9 +62,19 @@ export async function POST(request: NextRequest) {
       defaultExitTime: defaultExitTime ? String(defaultExitTime).trim() : null
     });
 
-    await syncCloudAfterWrite({ syncCore: true });
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: authorizedStoreId,
+      action: 'DEPARTMENT_CREATE',
+      entityName: department.name,
+      summary: `Criou time "${department.name}"${department.leaderName ? ` (Líder: ${department.leaderName})` : ''}`
+    });
 
-    return NextResponse.json({ success: true, department });
+    await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+
+    return NextResponse.json({ success: true, department, auditLog });
   } catch (error) {
     console.error('Erro na rota POST /api/departments:', error);
     return NextResponse.json(
@@ -148,10 +158,20 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Time / setor não encontrado.' }, { status: 404 });
     }
 
-    await syncCloudAfterWrite({ syncCore: true });
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: updated.storeId || null,
+      action: 'DEPARTMENT_UPDATE',
+      entityName: updated.name,
+      summary: `Atualizou time "${updated.name}"${updated.leaderName ? ` (Líder: ${updated.leaderName})` : ''}${Array.isArray(memberIds) ? ` • ${memberIds.length} integrante(s)` : ''}`
+    });
+
+    await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
     const updatedEmployees = updated.storeId ? await getEmployees(updated.storeId) : [];
 
-    return NextResponse.json({ success: true, department: updated, updatedEmployees });
+    return NextResponse.json({ success: true, department: updated, updatedEmployees, auditLog });
   } catch (error) {
     console.error('Erro na rota PUT /api/departments:', error);
     return NextResponse.json(

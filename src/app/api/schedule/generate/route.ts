@@ -4,7 +4,7 @@ import { generateCLTSchedule } from '@/lib/scheduleEngine';
 import { validateCLTCompliance } from '@/lib/cltValidator';
 import { EmployeeInfo, ShiftEntry, isAbsenceStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +70,17 @@ export async function POST(request: NextRequest) {
 
     // Salvar no banco ou arquivo local + nuvem Vercel Storage
     await saveBatchShifts(generatedShifts);
-    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey] });
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: storeId || null,
+      action: 'SCHEDULE_GENERATE',
+      entityName: `Escala ${monthKey}`,
+      summary: `Gerou escala automática 5x2 para ${monthKey} (${employees.length} colaborador(es)${departmentId ? ' no time filtrado' : ' na loja'})`,
+      details: { year, month, departmentId: departmentId || null, employeesCount: employees.length }
+    });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths: [monthKey], syncAudit: true });
 
     // Validar conformidade legal (cobertura da loja inteira quando sem filtro de setor)
     const complianceReport = validateCLTCompliance(employees, generatedShifts, {
@@ -84,7 +94,8 @@ export async function POST(request: NextRequest) {
       month,
       shifts: generatedShifts,
       complianceReport,
-      cloudSaved
+      cloudSaved,
+      auditLog
     });
   } catch (error) {
     console.error('Erro na rota POST /api/schedule/generate:', error);

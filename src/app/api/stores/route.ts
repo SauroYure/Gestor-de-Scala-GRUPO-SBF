@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStores, createStore, getDepartments } from '@/lib/dbService';
 import { ensureStoreUserAccount, requireSession, requireSuperAdmin } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,11 +71,23 @@ export async function POST(request: NextRequest) {
       accessPassword ? String(accessPassword) : undefined
     );
 
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: store.id,
+      storeCode: store.code,
+      storeName: store.name,
+      action: 'STORE_CREATE',
+      entityName: `${store.code} — ${store.name}`,
+      summary: `Cadastrou nova filial "${store.name}" (${store.code} • ${store.brand} • ${store.city}) com acesso ${storeAccount.email}`
+    });
+
     // Persiste permanentemente na nuvem (nova loja + 5 setores padrão + acesso da filial)
-    const cloudSaved = await syncCloudAfterWrite({ syncCore: true });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
     const departments = await getDepartments(store.id);
 
-    return NextResponse.json({ success: true, store, departments, storeAccount, cloudSaved });
+    return NextResponse.json({ success: true, store, departments, storeAccount, cloudSaved, auditLog });
   } catch (error) {
     console.error('Erro na rota POST /api/stores:', error);
     return NextResponse.json(

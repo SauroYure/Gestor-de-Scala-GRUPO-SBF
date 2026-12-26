@@ -12,6 +12,7 @@ import {
   parseISO
 } from 'date-fns';
 import { authFetch } from '@/lib/apiClient';
+import { appendLocalAuditLog } from '@/lib/localShiftStore';
 import { CLTComplianceReport, EmployeeInfo, ShiftEntry } from '@/lib/types';
 
 interface CopyWeekModalProps {
@@ -136,6 +137,7 @@ export default function CopyWeekModal({
         setError(data.error || 'Erro ao copiar semana.');
         return;
       }
+      if (data.auditLog) appendLocalAuditLog(data.auditLog);
       onCopied(data.shifts || [], data.complianceReport, data.message || 'Semanas copiadas com sucesso!');
       onClose();
     } catch (err) {

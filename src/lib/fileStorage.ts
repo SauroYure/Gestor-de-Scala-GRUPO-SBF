@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser } from './types';
+import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser, AuditLogEntry } from './types';
 import bundledDatabaseJson from '../../data/app_database.json';
 import { hydrateDatabaseFromCloud, persistDatabaseToCloud, getCloudSyncStatus } from './cloudStorage';
 
@@ -12,6 +12,7 @@ export interface DatabaseSchema {
   employees: EmployeeInfo[];
   shifts: ShiftEntry[];
   users?: StoredUser[];
+  auditLogs?: AuditLogEntry[];
   lastUpdated: string;
 }
 
@@ -34,6 +35,7 @@ function cloneBundledDatabase(): DatabaseSchema {
       Array.isArray(raw.employees) && raw.employees.length > 0 ? raw.employees : INITIAL_EMPLOYEES,
     shifts: Array.isArray(raw.shifts) ? raw.shifts : [],
     users: Array.isArray(raw.users) ? raw.users : [],
+    auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
     lastUpdated: raw.lastUpdated || new Date().toISOString()
   };
 }
@@ -153,6 +155,7 @@ function ensureDataFile(): DatabaseSchema {
     if (!parsed.departments || !Array.isArray(parsed.departments)) parsed.departments = INITIAL_DEPARTMENTS;
     if (!parsed.employees || !Array.isArray(parsed.employees)) parsed.employees = INITIAL_EMPLOYEES;
     if (!parsed.shifts || !Array.isArray(parsed.shifts)) parsed.shifts = [];
+    if (!parsed.auditLogs || !Array.isArray(parsed.auditLogs)) parsed.auditLogs = [];
 
     memoryCache = parsed;
     return parsed;
@@ -211,6 +214,8 @@ export function writeDatabase(data: DatabaseSchema): void {
 export async function ensureCloudHydrated(options?: {
   targetMonth?: string;
   force?: boolean;
+  loadAllMonths?: boolean;
+  loadAudit?: boolean;
 }): Promise<boolean> {
   const current = ensureDataFile();
   return hydrateDatabaseFromCloud(
@@ -239,6 +244,7 @@ export async function syncCloudAfterWrite(options?: {
   syncCore?: boolean;
   shiftMonths?: string[];
   syncAllMonths?: boolean;
+  syncAudit?: boolean;
 }): Promise<boolean> {
   const current = ensureDataFile();
   return persistDatabaseToCloud(current, options);
@@ -303,6 +309,49 @@ export function getPersistedUsers(): StoredUser[] {
 export function savePersistedUsers(users: StoredUser[]): void {
   const db = ensureDataFile();
   db.users = users;
+  flushToDisk(db);
+}
+
+// AUDITORIA / HISTÓRICO DE ALTERAÇÕES (EXCLUSIVO PROGRAMADOR)
+const MAX_AUDIT_LOGS = 1000;
+
+export function getPersistedAuditLogs(): AuditLogEntry[] {
+  const db = ensureDataFile();
+  return Array.isArray(db.auditLogs) ? db.auditLogs : [];
+}
+
+export function appendAuditLog(
+  input: Omit<AuditLogEntry, 'id' | 'timestamp'> & { id?: string; timestamp?: string }
+): AuditLogEntry {
+  const db = ensureDataFile();
+  const store = input.storeId
+    ? db.stores.find((s) => s.id === input.storeId)
+    : undefined;
+
+  const entry: AuditLogEntry = {
+    id: input.id || `audit-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    timestamp: input.timestamp || new Date().toISOString(),
+    actorEmail: input.actorEmail,
+    actorName: input.actorName,
+    actorRole: input.actorRole,
+    storeId: input.storeId ?? null,
+    storeCode: input.storeCode ?? store?.code ?? null,
+    storeName: input.storeName ?? store?.name ?? null,
+    action: input.action,
+    entityName: input.entityName,
+    summary: input.summary,
+    details: input.details ?? null
+  };
+
+  const current = Array.isArray(db.auditLogs) ? db.auditLogs : [];
+  db.auditLogs = [entry, ...current].slice(0, MAX_AUDIT_LOGS);
+  flushToDisk(db);
+  return entry;
+}
+
+export function savePersistedAuditLogs(logs: AuditLogEntry[]): void {
+  const db = ensureDataFile();
+  db.auditLogs = logs.slice(0, MAX_AUDIT_LOGS);
   flushToDisk(db);
 }
 

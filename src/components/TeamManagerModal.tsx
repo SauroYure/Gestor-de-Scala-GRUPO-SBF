@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { DepartmentInfo, EmployeeInfo } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
+import { appendLocalAuditLog } from '@/lib/localShiftStore';
 import {
   X,
   Layers,
@@ -122,6 +123,7 @@ export default function TeamManagerModal({
       });
       const data = await res.json();
       if (res.ok) {
+        if (data.auditLog) appendLocalAuditLog(data.auditLog);
         const savedDept: DepartmentInfo = data.department;
         const memberSet = new Set(selectedMemberIds);
         const fallbackDept = departments.find((d) => d.id !== savedDept.id);
@@ -184,6 +186,7 @@ export default function TeamManagerModal({
       });
       const data = await res.json();
       if (res.ok && data.department) {
+        if (data.auditLog) appendLocalAuditLog(data.auditLog);
         setFeedback({
           type: 'success',
           text: `Time "${data.department.name}" criado com sucesso! Agora você pode vincular colaboradores a ele.`

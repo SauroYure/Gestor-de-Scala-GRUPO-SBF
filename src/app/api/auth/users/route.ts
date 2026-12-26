@@ -6,7 +6,7 @@ import {
   sanitizeUser,
   SUPER_ADMIN_EMAIL
 } from '@/lib/auth';
-import { savePersistedUsers, ensureCloudHydrated, syncCloudAfterWrite } from '@/lib/fileStorage';
+import { savePersistedUsers, ensureCloudHydrated, syncCloudAfterWrite, appendAuditLog } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,11 +93,23 @@ export async function PUT(request: NextRequest) {
 
     users[idx] = target;
     savePersistedUsers(users);
-    await syncCloudAfterWrite({ syncCore: true });
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: target.storeId || null,
+      storeCode: target.storeCode || null,
+      storeName: target.storeName || null,
+      action: 'USER_UPDATE',
+      entityName: target.email,
+      summary: `Atualizou credenciais de acesso de "${target.email}" (${target.active ? 'Ativo' : 'Desativado'})${newPassword ? ' • Senha alterada' : ''}`
+    });
+    await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
 
     return NextResponse.json({
       success: true,
-      user: sanitizeUser(target)
+      user: sanitizeUser(target),
+      auditLog
     });
   } catch (error) {
     console.error('Erro na rota PUT /api/auth/users:', error);

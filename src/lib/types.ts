@@ -58,6 +58,33 @@ export interface StoredUser extends AuthUser {
   createdAt: string;
 }
 
+export type AuditActionType =
+  | 'SHIFT_UPDATE'
+  | 'SCHEDULE_GENERATE'
+  | 'COPY_WEEK'
+  | 'EMPLOYEE_CREATE'
+  | 'EMPLOYEE_UPDATE'
+  | 'EMPLOYEE_DELETE'
+  | 'DEPARTMENT_CREATE'
+  | 'DEPARTMENT_UPDATE'
+  | 'STORE_CREATE'
+  | 'USER_UPDATE';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string; // ISO
+  actorEmail: string;
+  actorName: string;
+  actorRole: UserRole;
+  storeId?: string | null;
+  storeCode?: string | null;
+  storeName?: string | null;
+  action: AuditActionType;
+  entityName: string;
+  summary: string;
+  details?: Record<string, any> | null;
+}
+
 export interface StoreInfo {
   id: string;
   code: string; // Ex: CENT-101

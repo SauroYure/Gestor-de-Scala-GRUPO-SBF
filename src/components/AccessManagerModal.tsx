@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { AuthUser } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
+import { appendLocalAuditLog } from '@/lib/localShiftStore';
 import {
   X,
   KeyRound,
@@ -81,6 +82,7 @@ export default function AccessManagerModal({ isOpen, onClose }: AccessManagerMod
       });
       const data = await res.json();
       if (res.ok) {
+        if (data.auditLog) appendLocalAuditLog(data.auditLog);
         setFeedback({
           type: 'success',
           text: `Acesso de "${data.user.storeCode || data.user.email}" atualizado com sucesso!`

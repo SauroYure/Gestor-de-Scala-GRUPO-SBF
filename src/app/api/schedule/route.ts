@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getShiftsForMonth, getEmployees, saveOrUpdateShift, saveBatchShifts } from '@/lib/dbService';
 import { validateCLTCompliance } from '@/lib/cltValidator';
-import { ShiftEntry, ShiftStatus } from '@/lib/types';
+import { ShiftEntry, ShiftStatus, SHIFT_LABELS } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -188,7 +188,40 @@ export async function POST(request: NextRequest) {
       updatedShifts = batchEntries;
     }
 
-    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths });
+    const allStoreEmpsForLog = await getEmployees(authorizedStoreId);
+    const empForLog = allStoreEmpsForLog.find((e) => e.id === employeeId);
+    const empLabel = empForLog ? empForLog.name : employeeId;
+    const statusLabel = SHIFT_LABELS[status as ShiftStatus]?.label || status;
+    const hoursDesc =
+      customHours.entryTime || customHours.exitTime
+        ? ` • Horário: ${customHours.entryTime || ''}–${customHours.exitTime || ''}`
+        : '';
+    const sectorDesc = customHours.workSector ? ` • Setor: ${customHours.workSector}` : '';
+    const periodDesc =
+      datesToUpdate.length > 1
+        ? `de ${datesToUpdate[0]} até ${datesToUpdate[datesToUpdate.length - 1]} (${datesToUpdate.length} dias)`
+        : `em ${datesToUpdate[0]}`;
+
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: authorizedStoreId || empForLog?.storeId || null,
+      action: 'SHIFT_UPDATE',
+      entityName: empLabel,
+      summary: `Alterou turno de ${empLabel} ${periodDesc} para ${statusLabel}${hoursDesc}${sectorDesc}${notes ? ` • Obs: ${notes}` : ''}`,
+      details: {
+        employeeId,
+        startDate: datesToUpdate[0],
+        endDate: datesToUpdate[datesToUpdate.length - 1],
+        daysCount: datesToUpdate.length,
+        status,
+        ...customHours,
+        notes: notes ?? null
+      }
+    });
+
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths, syncAudit: true });
 
     let complianceReport = null;
     if (year && month) {
@@ -204,7 +237,8 @@ export async function POST(request: NextRequest) {
       shift: updatedShifts[0],
       updatedShifts,
       complianceReport,
-      cloudSaved
+      cloudSaved,
+      auditLog
     });
   } catch (error) {
     console.error('Erro na rota POST /api/schedule:', error);

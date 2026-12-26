@@ -1,4 +1,4 @@
-import { DepartmentInfo, EmployeeInfo, ShiftEntry, StoreInfo } from './types';
+import { AuditLogEntry, DepartmentInfo, EmployeeInfo, ShiftEntry, StoreInfo } from './types';
 
 const STORAGE_PREFIX = 'sbf_saved_shifts_v1:';
 const EMP_STORAGE_PREFIX = 'sbf_saved_emps_v1:';
@@ -6,6 +6,7 @@ const DELETED_EMP_PREFIX = 'sbf_deleted_emps_v1:';
 const DEPT_STORAGE_PREFIX = 'sbf_saved_depts_v1:';
 const STORE_STORAGE_KEY = 'sbf_saved_stores_v1';
 const VIEW_STATE_PREFIX = 'sbf_view_state_v1:';
+const AUDIT_LOG_KEY = 'sbf_audit_logs_v1';
 
 function buildKey(storeId: string, year: number, month: number): string {
   const ym = `${year}-${String(month).padStart(2, '0')}`;
@@ -391,4 +392,113 @@ export function loadLocalViewState(userKey: string): SavedViewState | null {
   } catch {
     return null;
   }
+}
+
+// --- HISTÓRICO DE AUDITORIA LOCAL + CONSOLIDAÇÃO GERAL PARA O PROGRAMADOR ---
+
+export function getLocalAuditLogs(): AuditLogEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(AUDIT_LOG_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function appendLocalAuditLog(entry: AuditLogEntry): void {
+  if (typeof window === 'undefined' || !entry?.id) return;
+  try {
+    const current = getLocalAuditLogs().filter((item) => item.id !== entry.id);
+    const next = [entry, ...current].slice(0, 1000);
+    window.localStorage.setItem(AUDIT_LOG_KEY, JSON.stringify(next));
+  } catch {
+    // ignora quota
+  }
+}
+
+export function mergeAuditLogsWithLocal(serverLogs: AuditLogEntry[]): AuditLogEntry[] {
+  const localLogs = getLocalAuditLogs();
+  const byId = new Map<string, AuditLogEntry>();
+  for (const log of serverLogs) {
+    byId.set(log.id, log);
+  }
+  for (const log of localLogs) {
+    byId.set(log.id, log);
+  }
+  return Array.from(byId.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+/**
+ * Consolida TODOS os dados salvos localmente em todas as lojas e meses para o Painel do Programador
+ * e para o Backup Completo (JSON/CSV).
+ */
+export function collectAllLocalOverrides(): {
+  stores: StoreInfo[];
+  departments: DepartmentInfo[];
+  employees: EmployeeInfo[];
+  deletedEmployeeIds: Set<string>;
+  shifts: ShiftEntry[];
+  auditLogs: AuditLogEntry[];
+} {
+  if (typeof window === 'undefined') {
+    return {
+      stores: [],
+      departments: [],
+      employees: [],
+      deletedEmployeeIds: new Set<string>(),
+      shifts: [],
+      auditLogs: []
+    };
+  }
+
+  const stores = Object.values(readStoreOverrideMap());
+  const departments: DepartmentInfo[] = [];
+  const employees: EmployeeInfo[] = [];
+  const deletedEmployeeIds = new Set<string>();
+  const shifts: ShiftEntry[] = [];
+
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+
+      if (key.startsWith(DEPT_STORAGE_PREFIX)) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          departments.push(...(Object.values(parsed) as DepartmentInfo[]));
+        }
+      } else if (key.startsWith(EMP_STORAGE_PREFIX)) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          employees.push(...(Object.values(parsed) as EmployeeInfo[]));
+        }
+      } else if (key.startsWith(DELETED_EMP_PREFIX)) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const id of parsed) deletedEmployeeIds.add(String(id));
+        }
+      } else if (key.startsWith(STORAGE_PREFIX)) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          shifts.push(...(Object.values(parsed) as ShiftEntry[]));
+        }
+      }
+    }
+  } catch {
+    // ignora item corrompido
+  }
+
+  return {
+    stores,
+    departments,
+    employees,
+    deletedEmployeeIds,
+    shifts,
+    auditLogs: getLocalAuditLogs()
+  };
 }
