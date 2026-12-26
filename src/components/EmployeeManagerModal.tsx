@@ -97,6 +97,13 @@ const SHIFT_PRESETS = [
     desc: '5x2 Estoque e Visual Merchandising' 
   },
   {
+    label: 'Abertura Estendida (08:50 às 19:05)',
+    entry: '08:50',
+    breakT: '13:00 - 14:00',
+    exit: '19:05',
+    desc: '5x2 Abertura Estendida'
+  },
+  {
     label: 'Abertura Autosserviço (09:50 às 19:05)',
     entry: '09:50',
     breakT: '14:00 - 15:00',
@@ -104,11 +111,25 @@ const SHIFT_PRESETS = [
     desc: '5x2 Abertura / Horário Único'
   },
   {
+    label: 'Abertura Estendida (09:50 às 20:05)',
+    entry: '09:50',
+    breakT: '14:00 - 15:00',
+    exit: '20:05',
+    desc: '5x2 Abertura / Datas Especiais'
+  },
+  {
     label: 'Fechamento Autosserviço (13:27 às 22:30)',
     entry: '13:27',
     breakT: '17:00 - 18:00',
     exit: '22:30',
     desc: '5x2 Fechamento Padrão'
+  },
+  {
+    label: 'Fechamento Estendido (13:27 às 23:30)',
+    entry: '13:27',
+    breakT: '17:00 - 18:00',
+    exit: '23:30',
+    desc: '5x2 Fechamento Estendido'
   },
   {
     label: 'Fechamento Estendido (14:27 às 23:30)',

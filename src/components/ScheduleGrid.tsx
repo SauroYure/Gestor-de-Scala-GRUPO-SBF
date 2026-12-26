@@ -72,11 +72,14 @@ const MONTH_NAMES_PT = [
 const DAILY_HOURS_PRESETS = [
   { label: '07:50–18:05', entry: '07:50', breakT: '12:00 - 13:00', exit: '18:05' },
   { label: '08:50–18:05', entry: '08:50', breakT: '13:00 - 14:00', exit: '18:05' },
+  { label: '08:50–19:05', entry: '08:50', breakT: '13:00 - 14:00', exit: '19:05' },
   { label: '09:00–18:15', entry: '09:00', breakT: '13:00 - 14:00', exit: '18:15' },
   { label: '09:50–19:05', entry: '09:50', breakT: '14:00 - 15:00', exit: '19:05' },
+  { label: '09:50–20:05', entry: '09:50', breakT: '14:00 - 15:00', exit: '20:05' },
   { label: '10:50–19:50', entry: '10:50', breakT: '14:30 - 15:30', exit: '19:50' },
   { label: '12:30–21:30', entry: '12:30', breakT: '16:00 - 17:00', exit: '21:30' },
   { label: '13:27–22:30', entry: '13:27', breakT: '17:00 - 18:00', exit: '22:30' },
+  { label: '13:27–23:30', entry: '13:27', breakT: '17:00 - 18:00', exit: '23:30' },
   { label: '14:27–23:30', entry: '14:27', breakT: '18:00 - 19:00', exit: '23:30' }
 ];
 
