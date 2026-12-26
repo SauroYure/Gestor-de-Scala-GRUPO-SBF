@@ -9,6 +9,7 @@ import {
   SHIFT_LABELS,
   STORE_WORK_SECTORS,
   isAbsenceStatus,
+  classifyShiftPeriod,
   classifyShiftPeriodForDay
 } from '@/lib/types';
 import { getStoreClosedHoliday } from '@/lib/holidays';
@@ -46,6 +47,7 @@ interface ScheduleGridProps {
   teamName?: string;
   teamLeader?: string | null;
   isGenerating?: boolean;
+  groupByShiftPeriod?: boolean;
   onUpdateShift: (
     employeeId: string,
     date: string,
@@ -108,6 +110,7 @@ export default function ScheduleGrid({
   teamName,
   teamLeader,
   isGenerating = false,
+  groupByShiftPeriod = false,
   onUpdateShift,
   onRegenerateSchedule,
   onEditEmployee
@@ -158,6 +161,32 @@ export default function ScheduleGrid({
   for (const s of shifts) {
     shiftMap.set(`${s.employeeId}_${s.date}`, s);
   }
+
+  const displayRows = React.useMemo(() => {
+    if (!groupByShiftPeriod) {
+      return employees.map((emp, idx) => ({ type: 'emp' as const, emp, idx }));
+    }
+    const sortFn = (a: EmployeeInfo, b: EmployeeInfo) =>
+      (a.workSector || 'ZZZ').localeCompare(b.workSector || 'ZZZ') ||
+      a.name.localeCompare(b.name);
+    const manha = employees.filter((e) => classifyShiftPeriod(e) === 'abertura').sort(sortFn);
+    const fechamento = employees.filter((e) => classifyShiftPeriod(e) === 'fechamento').sort(sortFn);
+
+    const rows: Array<
+      | { type: 'header'; period: 'abertura' | 'fechamento'; count: number }
+      | { type: 'emp'; emp: EmployeeInfo; idx: number }
+    > = [];
+
+    if (manha.length > 0) {
+      rows.push({ type: 'header', period: 'abertura', count: manha.length });
+      manha.forEach((emp, idx) => rows.push({ type: 'emp', emp, idx }));
+    }
+    if (fechamento.length > 0) {
+      rows.push({ type: 'header', period: 'fechamento', count: fechamento.length });
+      fechamento.forEach((emp, idx) => rows.push({ type: 'emp', emp, idx }));
+    }
+    return rows;
+  }, [employees, groupByShiftPeriod]);
 
   const dailyCoverage = daysArray.map((day) => {
     let workingCount = 0;
@@ -411,7 +440,43 @@ export default function ScheduleGrid({
                 </td>
               </tr>
             ) : (
-              employees.map((emp, empIdx) => {
+              displayRows.map((row) => {
+                if (row.type === 'header') {
+                  const isManha = row.period === 'abertura';
+                  return (
+                    <tr
+                      key={`group-hdr-${row.period}`}
+                      className={
+                        isManha
+                          ? 'bg-[#FFC400]/10 border-t-2 border-[#FFC400]/35'
+                          : 'bg-[#38BDF8]/10 border-t-2 border-[#38BDF8]/35'
+                      }
+                    >
+                      <td
+                        className={`sticky left-0 z-10 px-4 py-2 text-left font-heading font-bold text-xs shadow-[2px_0_10px_rgba(0,0,0,0.4)] ${
+                          isManha
+                            ? 'bg-[#1B180E] text-[#FFC400]'
+                            : 'bg-[#0C1924] text-[#38BDF8]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 uppercase tracking-wider">
+                          {isManha ? (
+                            <Sun className="w-3.5 h-3.5 text-[#FFC400]" />
+                          ) : (
+                            <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
+                          )}
+                          {isManha ? 'Turno Manhã / Abertura' : 'Turno Fechamento'} ({row.count})
+                        </span>
+                      </td>
+                      <td colSpan={daysInMonth + 3} className="px-3 py-2 text-left text-[10.5px] text-[#9CA3AF]">
+                        Ordenado por lugar / setor na loja
+                      </td>
+                    </tr>
+                  );
+                }
+
+                const emp = row.emp;
+                const empIdx = row.idx;
                 let totalWork = 0;
                 let totalOff = 0;
                 let sundayOff = 0;

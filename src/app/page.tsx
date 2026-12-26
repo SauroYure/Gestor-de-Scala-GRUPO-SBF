@@ -21,6 +21,7 @@ import AccessManagerModal from '@/components/AccessManagerModal';
 import TeamManagerModal from '@/components/TeamManagerModal';
 import CopyWeekModal from '@/components/CopyWeekModal';
 import AdminDataModal from '@/components/AdminDataModal';
+import FloorPlanOrganizerModal from '@/components/FloorPlanOrganizerModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
@@ -66,7 +67,9 @@ import {
   Copy,
   Sun,
   Moon,
-  Database
+  Database,
+  MapPin,
+  ArrowUpDown
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -90,6 +93,15 @@ export default function HomePage() {
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
   const [isAdminDataModalOpen, setIsAdminDataModalOpen] = useState(false);
   const [isCopyWeekModalOpen, setIsCopyWeekModalOpen] = useState(false);
+  const [isFloorPlanModalOpen, setIsFloorPlanModalOpen] = useState(false);
+  const [groupByShiftPeriod, setGroupByShiftPeriod] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('sbf_group_by_period_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
 
@@ -1268,6 +1280,43 @@ export default function HomePage() {
               + Colaborador
             </button>
 
+            {/* BOTÃO ORGANIZAR LUGARES (MANHÃ & FECHAMENTO) */}
+            <button
+              type="button"
+              onClick={() => setIsFloorPlanModalOpen(true)}
+              disabled={isLoading || filteredEmployees.length === 0}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#FFC400] bg-[#FFC400]/10 hover:bg-[#FFC400]/20 border border-[#FFC400]/35 hover:border-[#FFC400] rounded-xl transition disabled:opacity-50"
+              title="Editar lugares e setores dos colaboradores na Manhã (Abertura) e no Fechamento"
+            >
+              <MapPin className="w-4 h-4 text-[#FFC400]" />
+              <span>Lugares (Manhã / Fech.)</span>
+            </button>
+
+            {/* TOGGLE AGRUPAR TABELA POR MANHÃ / FECHAMENTO */}
+            <button
+              type="button"
+              onClick={() => {
+                setGroupByShiftPeriod((prev) => {
+                  const next = !prev;
+                  try {
+                    window.localStorage.setItem('sbf_group_by_period_v1', String(next));
+                  } catch {
+                    // ignora
+                  }
+                  return next;
+                });
+              }}
+              className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition ${
+                groupByShiftPeriod
+                  ? 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]'
+                  : 'text-[#9CA3AF] hover:text-[#F5F7FA] bg-[#11161D] hover:bg-[#151C26] border-[#252B35]'
+              }`}
+              title="Separar e ordenar a tabela por Turno Manhã (Abertura) e Turno Fechamento"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span>{groupByShiftPeriod ? 'Agrupado: Manhã / Fech.' : 'Agrupar Manhã / Fech.'}</span>
+            </button>
+
             {/* BOTÃO COPIAR SEMANA */}
             <button
               type="button"
@@ -1488,6 +1537,7 @@ export default function HomePage() {
           teamName={activeDepartment?.name}
           teamLeader={activeDepartment?.leaderName}
           isGenerating={isGenerating}
+          groupByShiftPeriod={groupByShiftPeriod}
           onUpdateShift={handleUpdateShift}
           onRegenerateSchedule={handleGenerateSchedule}
           onEditEmployee={handleOpenEditEmployee}
@@ -1685,6 +1735,53 @@ export default function HomePage() {
           if (newReport) setComplianceReport(newReport);
           setFeedbackMessage({ type: 'success', text: msg });
           setTimeout(() => setFeedbackMessage(null), 4000);
+        }}
+      />
+
+      {/* ORGANIZADOR DE LUGARES / SETORES — MANHÃ (ABERTURA) E FECHAMENTO */}
+      <FloorPlanOrganizerModal
+        isOpen={isFloorPlanModalOpen}
+        onClose={() => setIsFloorPlanModalOpen(false)}
+        year={selectedYear}
+        month={selectedMonth}
+        storeId={selectedStoreId}
+        storeName={activeStore?.name}
+        teamName={activeDepartment?.name}
+        employees={filteredEmployees}
+        shifts={shifts}
+        onEmployeesUpdated={(updatedEmps) => {
+          if (selectedStoreId && updatedEmps.length > 0) {
+            saveLocalEmployeesBatch(selectedStoreId, updatedEmps);
+          }
+          const byId = new Map(updatedEmps.map((e) => [e.id, e]));
+          setAllStoreEmployees((prev) => prev.map((e) => byId.get(e.id) || e));
+          setEmployees((prev) => prev.map((e) => byId.get(e.id) || e));
+          setFeedbackMessage({
+            type: 'success',
+            text: `Lugares (Manhã & Fechamento) atualizados para ${updatedEmps.length} colaborador(es)!`
+          });
+          setTimeout(() => setFeedbackMessage(null), 3500);
+        }}
+        onDailyShiftsUpdated={(updatedShifts) => {
+          if (selectedStoreId && updatedShifts.length > 0) {
+            saveLocalBatchShifts(selectedStoreId, selectedYear, selectedMonth, updatedShifts);
+          }
+          setShifts((prev) => {
+            const next = [...prev];
+            for (const sh of updatedShifts) {
+              const idx = next.findIndex(
+                (s) => s.employeeId === sh.employeeId && s.date === sh.date
+              );
+              if (idx >= 0) next[idx] = sh;
+              else next.push(sh);
+            }
+            return next;
+          });
+          setFeedbackMessage({
+            type: 'success',
+            text: `Organização diária dos setores atualizada para ${updatedShifts.length} colaborador(es)!`
+          });
+          setTimeout(() => setFeedbackMessage(null), 3500);
         }}
       />
 
