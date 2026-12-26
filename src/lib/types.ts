@@ -126,6 +126,7 @@ export interface EmployeeInfo {
   currentWorkStreak?: number;
   preferredWeekdayOff?: number; // 1ª folga semanal — FOLGA FIXA (0 = Dom, 1 = Seg, ..., 6 = Sáb)
   secondPreferredWeekdayOff?: number | null; // 2ª folga semanal — A ESCOLHER PELA EMPRESA (null = dinâmica/automática, ou 0..6 se fixada pela empresa)
+  displayOrder?: number | null; // Ordem personalizada de exibição na tabela da escala
 }
 
 export interface ShiftEntry {

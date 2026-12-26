@@ -40,7 +40,8 @@ import {
   mergeStoresWithLocalOverrides,
   saveLocalViewState,
   loadLocalViewState,
-  appendLocalAuditLog
+  appendLocalAuditLog,
+  saveLocalEmployeeOrder
 } from '@/lib/localShiftStore';
 import {
   Calendar,
@@ -411,6 +412,54 @@ export default function HomePage() {
     setEmployeeToEdit(emp);
     setIsEmployeeModalOpen(true);
   };
+
+  // Reordenar sequência dos colaboradores na tabela (arrastar ou botões ↑/↓) e salvar permanentemente
+  const handleReorderEmployees = useCallback(
+    async (sourceEmployeeId: string, targetEmployeeId: string) => {
+      if (!sourceEmployeeId || !targetEmployeeId || sourceEmployeeId === targetEmployeeId) return;
+
+      const baseAll = allStoreEmployees.length > 0 ? [...allStoreEmployees] : [...employees];
+      const srcIdx = baseAll.findIndex((e) => e.id === sourceEmployeeId);
+      const tgtIdx = baseAll.findIndex((e) => e.id === targetEmployeeId);
+      if (srcIdx === -1 || tgtIdx === -1) return;
+
+      const [moved] = baseAll.splice(srcIdx, 1);
+      baseAll.splice(tgtIdx, 0, moved);
+
+      const reorderedAll = baseAll.map((emp, idx) => ({ ...emp, displayOrder: idx }));
+      const orderedIds = reorderedAll.map((e) => e.id);
+
+      setAllStoreEmployees(reorderedAll);
+      setEmployees(
+        selectedDeptId
+          ? reorderedAll.filter((e) => e.departmentId === selectedDeptId)
+          : reorderedAll
+      );
+
+      if (selectedStoreId) {
+        saveLocalEmployeeOrder(selectedStoreId, orderedIds);
+        saveLocalEmployeesBatch(selectedStoreId, reorderedAll);
+      }
+
+      try {
+        const res = await authFetch('/api/employees/reorder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storeId: selectedStoreId || undefined,
+            orderedIds
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.auditLog) appendLocalAuditLog(data.auditLog);
+        }
+      } catch (err) {
+        console.error('Erro ao persistir ordem dos colaboradores:', err);
+      }
+    },
+    [allStoreEmployees, employees, selectedDeptId, selectedStoreId]
+  );
 
   // Gerar escala automática exclusiva 5x2 CLT
   const handleGenerateSchedule = async () => {
@@ -1541,6 +1590,7 @@ export default function HomePage() {
           onUpdateShift={handleUpdateShift}
           onRegenerateSchedule={handleGenerateSchedule}
           onEditEmployee={handleOpenEditEmployee}
+          onReorderEmployees={handleReorderEmployees}
         />
       )}
 

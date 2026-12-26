@@ -33,7 +33,10 @@ import {
   Sun,
   Moon,
   MapPin,
-  RotateCcw
+  RotateCcw,
+  GripVertical,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 
 interface ScheduleGridProps {
@@ -63,6 +66,7 @@ interface ScheduleGridProps {
   ) => Promise<void>;
   onRegenerateSchedule?: () => Promise<void>;
   onEditEmployee?: (employee: EmployeeInfo) => void;
+  onReorderEmployees?: (sourceEmployeeId: string, targetEmployeeId: string) => void;
 }
 
 const WEEKDAY_NAMES_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -113,7 +117,8 @@ export default function ScheduleGrid({
   groupByShiftPeriod = false,
   onUpdateShift,
   onRegenerateSchedule,
-  onEditEmployee
+  onEditEmployee,
+  onReorderEmployees
 }: ScheduleGridProps) {
   const [selectedCell, setSelectedCell] = useState<{
     employeeId: string;
@@ -138,6 +143,8 @@ export default function ScheduleGrid({
   const [rangeEndDate, setRangeEndDate] = useState('');
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [draggedEmpId, setDraggedEmpId] = useState<string | null>(null);
+  const [dragOverEmpId, setDragOverEmpId] = useState<string | null>(null);
 
   const daysInMonth = getDaysInMonth(new Date(year, month - 1, 1));
   const daysArray = Array.from({ length: daysInMonth }, (_, i) => {
@@ -166,11 +173,8 @@ export default function ScheduleGrid({
     if (!groupByShiftPeriod) {
       return employees.map((emp, idx) => ({ type: 'emp' as const, emp, idx }));
     }
-    const sortFn = (a: EmployeeInfo, b: EmployeeInfo) =>
-      (a.workSector || 'ZZZ').localeCompare(b.workSector || 'ZZZ') ||
-      a.name.localeCompare(b.name);
-    const manha = employees.filter((e) => classifyShiftPeriod(e) === 'abertura').sort(sortFn);
-    const fechamento = employees.filter((e) => classifyShiftPeriod(e) === 'fechamento').sort(sortFn);
+    const manha = employees.filter((e) => classifyShiftPeriod(e) === 'abertura');
+    const fechamento = employees.filter((e) => classifyShiftPeriod(e) === 'fechamento');
 
     const rows: Array<
       | { type: 'header'; period: 'abertura' | 'fechamento'; count: number }
@@ -187,6 +191,14 @@ export default function ScheduleGrid({
     }
     return rows;
   }, [employees, groupByShiftPeriod]);
+
+  const visibleEmpIds = React.useMemo(
+    () =>
+      displayRows
+        .filter((r): r is { type: 'emp'; emp: EmployeeInfo; idx: number } => r.type === 'emp')
+        .map((r) => r.emp.id),
+    [displayRows]
+  );
 
   const dailyCoverage = daysArray.map((day) => {
     let workingCount = 0;
@@ -392,7 +404,7 @@ export default function ScheduleGrid({
                   </span>
                 </div>
                 <div className="text-[10.5px] font-normal text-[#9CA3AF] mt-0.5">
-                  Nome • Cargo • Horários (Ent. • Int. • Saí.)
+                  Nome • Cargo • Horários {onReorderEmployees ? '• Arraste ou ↑↓' : '(Ent. • Int. • Saí.)'}
                 </div>
               </th>
               {daysArray.map((day) => (
@@ -477,6 +489,14 @@ export default function ScheduleGrid({
 
                 const emp = row.emp;
                 const empIdx = row.idx;
+                const visiblePos = visibleEmpIds.indexOf(emp.id);
+                const prevVisibleId = visiblePos > 0 ? visibleEmpIds[visiblePos - 1] : null;
+                const nextVisibleId =
+                  visiblePos >= 0 && visiblePos < visibleEmpIds.length - 1
+                    ? visibleEmpIds[visiblePos + 1]
+                    : null;
+                const isDragging = draggedEmpId === emp.id;
+                const isDragOver = dragOverEmpId === emp.id && draggedEmpId !== emp.id;
                 let totalWork = 0;
                 let totalOff = 0;
                 let sundayOff = 0;
@@ -489,32 +509,100 @@ export default function ScheduleGrid({
                 return (
                   <tr
                     key={emp.id}
-                    className={`${rowBgClass} hover:bg-[#161D27] transition-colors duration-150`}
+                    onDragOver={(e) => {
+                      if (!onReorderEmployees || !draggedEmpId || draggedEmpId === emp.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverEmpId !== emp.id) setDragOverEmpId(emp.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverEmpId === emp.id) setDragOverEmpId(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!onReorderEmployees) return;
+                      e.preventDefault();
+                      const srcId = draggedEmpId || e.dataTransfer.getData('text/plain');
+                      if (srcId && srcId !== emp.id) {
+                        onReorderEmployees(srcId, emp.id);
+                      }
+                      setDraggedEmpId(null);
+                      setDragOverEmpId(null);
+                    }}
+                    className={`${rowBgClass} hover:bg-[#161D27] transition-colors duration-150 ${
+                      isDragging ? 'opacity-45' : ''
+                    } ${isDragOver ? 'border-t-2 border-t-[#FFC400]' : ''}`}
                   >
-                    {/* NOME DO COLABORADOR COM BOTÃO DE EDIÇÃO RÁPIDA, BADGE 5x2 E HORÁRIOS */}
-                    <td className={`sticky left-0 z-10 emp-col ${rowBgClass} px-3.5 py-3 text-left font-medium text-[#F5F7FA] shadow-[2px_0_10px_rgba(0,0,0,0.5)] border-b border-[#252B35]/60 group/emp min-w-[260px] max-w-[290px]`}>
+                    {/* NOME DO COLABORADOR COM CONTROLE DE ORDEM (ARRASTAR / ↑↓), EDIÇÃO RÁPIDA, BADGE 5x2 E HORÁRIOS */}
+                    <td
+                      draggable={Boolean(onReorderEmployees)}
+                      onDragStart={(e) => {
+                        if (!onReorderEmployees) return;
+                        setDraggedEmpId(emp.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', emp.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedEmpId(null);
+                        setDragOverEmpId(null);
+                      }}
+                      className={`sticky left-0 z-10 emp-col ${rowBgClass} px-3.5 py-3 text-left font-medium text-[#F5F7FA] shadow-[2px_0_10px_rgba(0,0,0,0.5)] border-b border-[#252B35]/60 group/emp min-w-[270px] max-w-[300px] ${
+                        isDragOver ? 'ring-1 ring-inset ring-[#FFC400]' : ''
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5 truncate max-w-[195px]">
+                        <div className="flex items-center gap-1.5 truncate max-w-[185px]">
+                          {onReorderEmployees && (
+                            <span
+                              className="cursor-grab active:cursor-grabbing text-[#9CA3AF]/50 hover:text-[#FFC400] transition shrink-0 no-print"
+                              title="Arraste para mudar a sequência deste colaborador"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </span>
+                          )}
                           <span className="font-semibold text-xs truncate text-[#F5F7FA]" title={emp.name}>
                             {emp.name}
                           </span>
                           <span
-                            className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-wider bg-[#00C781]/15 text-[#00C781] border border-[#00C781]/30"
+                            className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-wider bg-[#00C781]/15 text-[#00C781] border border-[#00C781]/30 shrink-0"
                             title="Regime: Escala 5x2"
                           >
                             5x2
                           </span>
                         </div>
-                        {onEditEmployee && (
-                          <button
-                            type="button"
-                            onClick={() => onEditEmployee(emp)}
-                            className="opacity-40 group-hover/emp:opacity-100 hover:text-[#00C781] p-1 rounded hover:bg-[#161D27] transition text-[#9CA3AF]"
-                            title={`Editar dados, cargo e horários de ${emp.name}`}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <div className="flex items-center gap-0.5 shrink-0 no-print">
+                          {onReorderEmployees && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={!prevVisibleId}
+                                onClick={() => prevVisibleId && onReorderEmployees(emp.id, prevVisibleId)}
+                                className="p-0.5 rounded text-[#9CA3AF]/60 hover:text-[#FFC400] hover:bg-[#161D27] transition disabled:opacity-20 disabled:cursor-not-allowed"
+                                title={`Subir ${emp.name} na sequência`}
+                              >
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!nextVisibleId}
+                                onClick={() => nextVisibleId && onReorderEmployees(emp.id, nextVisibleId)}
+                                className="p-0.5 rounded text-[#9CA3AF]/60 hover:text-[#FFC400] hover:bg-[#161D27] transition disabled:opacity-20 disabled:cursor-not-allowed"
+                                title={`Descer ${emp.name} na sequência`}
+                              >
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                          {onEditEmployee && (
+                            <button
+                              type="button"
+                              onClick={() => onEditEmployee(emp)}
+                              className="opacity-50 group-hover/emp:opacity-100 hover:text-[#00C781] p-1 rounded hover:bg-[#161D27] transition text-[#9CA3AF]"
+                              title={`Editar dados, cargo e horários de ${emp.name}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="text-[11px] text-[#9CA3AF] flex items-center gap-1.5 mt-0.5">
                         <span className="font-mono text-[11px] text-[#E31B23] font-medium">{emp.matricula}</span>

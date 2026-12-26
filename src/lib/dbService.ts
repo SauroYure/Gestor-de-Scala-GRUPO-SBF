@@ -434,6 +434,14 @@ export async function getEmployees(storeId?: string, departmentId?: string): Pro
   if (departmentId) {
     list = list.filter((e) => e.departmentId === departmentId);
   }
+  const hasAnyOrder = list.some((e) => typeof e.displayOrder === 'number');
+  if (hasAnyOrder) {
+    list = [...list].sort((a, b) => {
+      const oa = typeof a.displayOrder === 'number' ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+      const ob = typeof b.displayOrder === 'number' ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+      return oa - ob;
+    });
+  }
   return list.map((e) => {
     const pref1 = e.preferredWeekdayOff ?? 0;
     return {
@@ -687,6 +695,40 @@ export async function updateEmployee(
   emps[index] = updated;
   savePersistedEmployees(emps);
   return updated;
+}
+
+export async function reorderEmployees(
+  orderedIds: string[],
+  storeId?: string
+): Promise<EmployeeInfo[]> {
+  const emps = getPersistedEmployees();
+  const orderMap = new Map<string, number>();
+  orderedIds.forEach((id, idx) => orderMap.set(id, idx));
+
+  let nextOrder = orderedIds.length;
+  const updatedAll = emps.map((emp) => {
+    if (storeId && emp.storeId !== storeId) return emp;
+    const pos = orderMap.get(emp.id);
+    if (pos !== undefined) {
+      return { ...emp, displayOrder: pos };
+    }
+    return { ...emp, displayOrder: nextOrder++ };
+  });
+
+  // Reordenar também o array persistido dentro da loja para manter ordem consistente em todas as leituras
+  const storeGroup: EmployeeInfo[] = [];
+  const otherGroup: EmployeeInfo[] = [];
+  for (const emp of updatedAll) {
+    if (!storeId || emp.storeId === storeId) {
+      storeGroup.push(emp);
+    } else {
+      otherGroup.push(emp);
+    }
+  }
+  storeGroup.sort((a, b) => (a.displayOrder ?? 99999) - (b.displayOrder ?? 99999));
+
+  savePersistedEmployees([...otherGroup, ...storeGroup]);
+  return storeGroup;
 }
 
 // --- GERENCIAMENTO DE TURNOS / ESCALAS ---

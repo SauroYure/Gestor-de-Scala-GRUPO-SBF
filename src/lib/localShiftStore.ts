@@ -7,6 +7,7 @@ const DEPT_STORAGE_PREFIX = 'sbf_saved_depts_v1:';
 const STORE_STORAGE_KEY = 'sbf_saved_stores_v1';
 const VIEW_STATE_PREFIX = 'sbf_view_state_v1:';
 const AUDIT_LOG_KEY = 'sbf_audit_logs_v1';
+const EMP_ORDER_PREFIX = 'sbf_emp_order_v1:';
 
 function buildKey(storeId: string, year: number, month: number): string {
   const ym = `${year}-${String(month).padStart(2, '0')}`;
@@ -217,6 +218,55 @@ export function markLocalEmployeeDeleted(storeId: string, employeeId: string): v
   }
 }
 
+export function saveLocalEmployeeOrder(storeId: string, orderedIds: string[]): void {
+  if (typeof window === 'undefined' || !storeId || !Array.isArray(orderedIds)) return;
+  try {
+    window.localStorage.setItem(`${EMP_ORDER_PREFIX}${storeId}`, JSON.stringify(orderedIds));
+  } catch {
+    // ignora quota
+  }
+}
+
+export function loadLocalEmployeeOrder(storeId: string): string[] {
+  if (typeof window === 'undefined' || !storeId) return [];
+  try {
+    const raw = window.localStorage.getItem(`${EMP_ORDER_PREFIX}${storeId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function applySavedEmployeeOrder(
+  storeId: string,
+  list: EmployeeInfo[]
+): EmployeeInfo[] {
+  const savedOrder = loadLocalEmployeeOrder(storeId);
+  if (savedOrder.length > 0) {
+    const orderIdx = new Map<string, number>();
+    savedOrder.forEach((id, i) => orderIdx.set(id, i));
+    return [...list].sort((a, b) => {
+      const ia = orderIdx.has(a.id) ? orderIdx.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const ib = orderIdx.has(b.id) ? orderIdx.get(b.id)! : Number.MAX_SAFE_INTEGER;
+      if (ia !== ib) return ia - ib;
+      const da = typeof a.displayOrder === 'number' ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+      const db = typeof b.displayOrder === 'number' ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
+  }
+  const hasDisplayOrder = list.some((e) => typeof e.displayOrder === 'number');
+  if (hasDisplayOrder) {
+    return [...list].sort((a, b) => {
+      const da = typeof a.displayOrder === 'number' ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+      const db = typeof b.displayOrder === 'number' ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+      return da - db;
+    });
+  }
+  return list;
+}
+
 export function mergeEmployeesWithLocalOverrides(
   storeId: string,
   serverEmployees: EmployeeInfo[],
@@ -237,7 +287,7 @@ export function mergeEmployeesWithLocalOverrides(
     byId.set(ov.id, ov);
   }
 
-  let list = Array.from(byId.values());
+  let list = applySavedEmployeeOrder(storeId, Array.from(byId.values()));
   if (departmentId) {
     list = list.filter((e) => e.departmentId === departmentId);
   }
