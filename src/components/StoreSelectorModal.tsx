@@ -228,7 +228,7 @@ export default function StoreSelectorModal({
                       {s.employeesCount !== undefined && (
                         <span className="flex items-center gap-1 font-mono">
                           <Users className="w-3.5 h-3.5 text-[#00C781]" />
-                          {s.employeesCount} colaboradores
+                          {s.employeesCount} {s.employeesCount === 1 ? 'colaborador' : 'colaboradores'}
                         </span>
                       )}
                     </div>

@@ -232,10 +232,11 @@ export default function HomePage() {
       if (res.ok) {
         const data = await res.json();
         const serverStores: StoreInfo[] = data.stores || [];
+        const serverEmployeeIds: Record<string, string[]> | undefined = data.storeEmployeeIds;
         const storeList: StoreInfo[] =
           data.cloudPersistent || currentUser.role !== 'SUPER_ADMIN'
             ? serverStores
-            : mergeStoresWithLocalOverrides(serverStores);
+            : mergeStoresWithLocalOverrides(serverStores, serverEmployeeIds);
         setStores(storeList);
         if (currentUser.role === 'STORE_USER' && currentUser.storeId) {
           setSelectedStoreId(currentUser.storeId);
@@ -352,6 +353,13 @@ export default function HomePage() {
           );
         setEmployees(resolvedEmps);
         setAllStoreEmployees(resolvedAllEmps);
+        setStores((prev) =>
+          prev.map((st) =>
+            st.id === selectedStoreId
+              ? { ...st, employeesCount: resolvedAllEmps.length }
+              : st
+          )
+        );
         setShifts(resolvedShifts);
         setComplianceReport(data.complianceReport || null);
       } else {
@@ -1500,26 +1508,44 @@ export default function HomePage() {
         defaultDepartmentId={selectedDeptId || undefined}
         isSuperAdmin={isSuperAdmin}
         departments={departments}
-        employees={employees}
+        employees={allStoreEmployees.length > 0 ? allStoreEmployees : employees}
         existingShifts={shifts}
         employeeToEdit={employeeToEdit}
         onEmployeeAddedOrRemoved={loadScheduleData}
         onEmployeeSaved={(savedEmp, updatedShifts, nextMonth) => {
           const targetStore = savedEmp.storeId || selectedStoreId;
+          const movedToOtherStore = Boolean(selectedStoreId && targetStore && targetStore !== selectedStoreId);
           if (targetStore) {
             saveLocalEmployeeOverride(targetStore, savedEmp);
+          }
+          if (movedToOtherStore && selectedStoreId) {
+            markLocalEmployeeDeleted(selectedStoreId, savedEmp.id);
           }
 
           setAllStoreEmployees((prev) => {
             const exists = prev.some((e) => e.id === savedEmp.id);
-            if (exists) {
-              return prev.map((e) => (e.id === savedEmp.id ? savedEmp : e));
-            }
-            return [...prev, savedEmp];
+            const nextList = movedToOtherStore
+              ? prev.filter((e) => e.id !== savedEmp.id)
+              : exists
+                ? prev.map((e) => (e.id === savedEmp.id ? savedEmp : e))
+                : [...prev, savedEmp];
+            setStores((prevStores) =>
+              prevStores.map((st) => {
+                if (st.id === selectedStoreId) {
+                  return { ...st, employeesCount: nextList.length };
+                }
+                if (movedToOtherStore && st.id === targetStore) {
+                  return { ...st, employeesCount: (st.employeesCount ?? 0) + 1 };
+                }
+                return st;
+              })
+            );
+            return nextList;
           });
 
           setEmployees((prev) => {
-            const belongsToActiveFilter = !selectedDeptId || savedEmp.departmentId === selectedDeptId;
+            const belongsToActiveFilter =
+              !movedToOtherStore && (!selectedDeptId || savedEmp.departmentId === selectedDeptId);
             const exists = prev.some((e) => e.id === savedEmp.id);
             if (!belongsToActiveFilter) {
               return prev.filter((e) => e.id !== savedEmp.id);
@@ -1563,7 +1589,17 @@ export default function HomePage() {
           if (selectedStoreId) {
             markLocalEmployeeDeleted(selectedStoreId, deletedId);
           }
-          setAllStoreEmployees((prev) => prev.filter((e) => e.id !== deletedId));
+          setAllStoreEmployees((prev) => {
+            const nextList = prev.filter((e) => e.id !== deletedId);
+            setStores((prevStores) =>
+              prevStores.map((st) =>
+                st.id === selectedStoreId
+                  ? { ...st, employeesCount: nextList.length }
+                  : st
+              )
+            );
+            return nextList;
+          });
           setEmployees((prev) => prev.filter((e) => e.id !== deletedId));
           setShifts((prev) => prev.filter((s) => s.employeeId !== deletedId));
         }}

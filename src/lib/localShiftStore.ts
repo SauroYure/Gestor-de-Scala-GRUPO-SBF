@@ -346,19 +346,60 @@ export function saveLocalStoreOverride(store: StoreInfo): void {
   }
 }
 
-export function mergeStoresWithLocalOverrides(serverStores: StoreInfo[]): StoreInfo[] {
-  const overrides = readStoreOverrideMap();
-  const overrideValues = Object.values(overrides);
-  if (overrideValues.length === 0) return serverStores;
+export function computeStoreEmployeeCountWithLocalOverrides(
+  storeId: string,
+  serverEmployeeIds: string[] = []
+): number {
+  if (!storeId) return serverEmployeeIds.length;
+  const overrides = readEmployeeOverrideMap(storeId);
+  const deletedSet = new Set(readDeletedEmpIds(storeId));
 
+  const activeIds = new Set<string>();
+  for (const id of serverEmployeeIds) {
+    if (!deletedSet.has(id)) {
+      const ov = overrides[id];
+      if (ov && ov.storeId && ov.storeId !== storeId) continue;
+      activeIds.add(id);
+    }
+  }
+  for (const ov of Object.values(overrides)) {
+    if (!ov?.id || deletedSet.has(ov.id)) continue;
+    if (ov.storeId && ov.storeId !== storeId) continue;
+    activeIds.add(ov.id);
+  }
+  return activeIds.size;
+}
+
+export function mergeStoresWithLocalOverrides(
+  serverStores: StoreInfo[],
+  serverEmployeeIdsByStore?: Record<string, string[]>
+): StoreInfo[] {
+  const overrides = readStoreOverrideMap();
   const byId = new Map<string, StoreInfo>();
   for (const s of serverStores) {
-    byId.set(s.id, s);
+    byId.set(s.id, { ...s });
   }
-  for (const ov of overrideValues) {
-    byId.set(ov.id, ov);
+  for (const ov of Object.values(overrides)) {
+    const existing = byId.get(ov.id);
+    byId.set(ov.id, existing ? { ...existing, ...ov } : { ...ov });
   }
-  return Array.from(byId.values());
+
+  return Array.from(byId.values()).map((store) => {
+    const serverIds = serverEmployeeIdsByStore?.[store.id];
+    if (serverIds !== undefined) {
+      return {
+        ...store,
+        employeesCount: computeStoreEmployeeCountWithLocalOverrides(store.id, serverIds)
+      };
+    }
+    if (!serverStores.some((s) => s.id === store.id)) {
+      return {
+        ...store,
+        employeesCount: computeStoreEmployeeCountWithLocalOverrides(store.id, [])
+      };
+    }
+    return store;
+  });
 }
 
 // --- PERSISTÊNCIA DO CONTEXTO DE VISUALIZAÇÃO (LOJA, TIME, MÊS E ANO) ---

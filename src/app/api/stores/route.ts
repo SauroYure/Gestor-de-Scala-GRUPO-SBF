@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getStores, createStore, getDepartments } from '@/lib/dbService';
+import { getStores, createStore, getDepartments, getEmployees } from '@/lib/dbService';
 import { ensureStoreUserAccount, requireSession, requireSuperAdmin } from '@/lib/auth';
 import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
 
@@ -17,8 +17,22 @@ export async function GET(request: NextRequest) {
         ? allStores
         : allStores.filter((s) => s.id === auth.user.storeId);
 
+    const allEmps = await getEmployees(
+      auth.user.role === 'SUPER_ADMIN' ? undefined : auth.user.storeId || undefined
+    );
+    const storeEmployeeIds: Record<string, string[]> = {};
+    for (const st of stores) {
+      storeEmployeeIds[st.id] = [];
+    }
+    for (const emp of allEmps) {
+      if (emp.storeId && storeEmployeeIds[emp.storeId]) {
+        storeEmployeeIds[emp.storeId].push(emp.id);
+      }
+    }
+
     const res = NextResponse.json({
       stores,
+      storeEmployeeIds,
       cloudPersistent: getCloudSyncStatus().available
     });
     res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
