@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    await ensureCloudHydrated({ force: true, loadAllMonths: true, loadAudit: true });
+    await ensureCloudHydrated({ force: true, loadAllMonths: true, loadAudit: true, loadFeedbacks: true });
     const db = readDatabase();
     const cloudStatus = getCloudSyncStatus();
 
@@ -45,7 +45,8 @@ export async function GET(request: NextRequest) {
       employees: db.employees || [],
       shifts: db.shifts || [],
       users: safeUsers,
-      auditLogs: db.auditLogs || []
+      auditLogs: db.auditLogs || [],
+      feedbacks: db.feedbacks || []
     });
     res.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res;
@@ -85,6 +86,7 @@ export async function POST(request: NextRequest) {
       shifts: Array.isArray(body.shifts) ? body.shifts : currentDb.shifts,
       users: currentDb.users || [],
       auditLogs: Array.isArray(body.auditLogs) ? body.auditLogs : currentDb.auditLogs || [],
+      feedbacks: Array.isArray(body.feedbacks) ? body.feedbacks : currentDb.feedbacks || [],
       lastUpdated: new Date().toISOString()
     };
 
@@ -102,7 +104,8 @@ export async function POST(request: NextRequest) {
     const cloudSaved = await syncCloudAfterWrite({
       syncCore: true,
       syncAllMonths: true,
-      syncAudit: true
+      syncAudit: true,
+      syncFeedbacks: true
     });
 
     return NextResponse.json({

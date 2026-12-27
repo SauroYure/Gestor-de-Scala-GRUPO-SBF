@@ -1,4 +1,4 @@
-import { AuditLogEntry, DepartmentInfo, EmployeeInfo, ShiftEntry, StoreInfo } from './types';
+import { AuditLogEntry, DepartmentInfo, EmployeeInfo, FeedbackEntry, ShiftEntry, StoreInfo } from './types';
 
 const STORAGE_PREFIX = 'sbf_saved_shifts_v1:';
 const EMP_STORAGE_PREFIX = 'sbf_saved_emps_v1:';
@@ -8,6 +8,7 @@ const STORE_STORAGE_KEY = 'sbf_saved_stores_v1';
 const VIEW_STATE_PREFIX = 'sbf_view_state_v1:';
 const AUDIT_LOG_KEY = 'sbf_audit_logs_v1';
 const EMP_ORDER_PREFIX = 'sbf_emp_order_v1:';
+const FEEDBACK_STORAGE_PREFIX = 'sbf_feedbacks_v1:';
 
 function buildKey(storeId: string, year: number, month: number): string {
   const ym = `${year}-${String(month).padStart(2, '0')}`;
@@ -592,4 +593,52 @@ export function collectAllLocalOverrides(): {
     shifts,
     auditLogs: getLocalAuditLogs()
   };
+}
+
+// --- PERSISTÊNCIA LOCAL DURÁVEL DE FEEDBACKS & ASSINATURAS DIGITAIS ---
+
+function readFeedbackOverrideMap(storeId: string): Record<string, FeedbackEntry> {
+  if (typeof window === 'undefined' || !storeId) return {};
+  try {
+    const raw = window.localStorage.getItem(`${FEEDBACK_STORAGE_PREFIX}${storeId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalFeedbackOverride(storeId: string, feedback: FeedbackEntry): void {
+  if (typeof window === 'undefined' || !storeId || !feedback?.id) return;
+  const map = readFeedbackOverrideMap(storeId);
+  map[feedback.id] = feedback;
+  try {
+    window.localStorage.setItem(`${FEEDBACK_STORAGE_PREFIX}${storeId}`, JSON.stringify(map));
+  } catch {
+    // ignora quota cheia
+  }
+}
+
+export function mergeFeedbacksWithLocalOverrides(
+  storeId: string,
+  serverFeedbacks: FeedbackEntry[]
+): FeedbackEntry[] {
+  const byId = new Map<string, FeedbackEntry>();
+  for (const fb of serverFeedbacks) {
+    byId.set(fb.id, fb);
+  }
+  if (storeId) {
+    const localMap = readFeedbackOverrideMap(storeId);
+    for (const fb of Object.values(localMap)) {
+      const existing = byId.get(fb.id);
+      if (!existing || (fb.updatedAt || '') >= (existing.updatedAt || '')) {
+        byId.set(fb.id, fb);
+      }
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    (b.feedbackDate || '').localeCompare(a.feedbackDate || '') ||
+    (b.createdAt || '').localeCompare(a.createdAt || '')
+  );
 }

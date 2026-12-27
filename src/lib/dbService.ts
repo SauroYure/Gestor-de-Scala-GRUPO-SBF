@@ -1,5 +1,13 @@
 import { getPrismaClient, disablePrismaClient } from './prisma';
-import { DepartmentInfo, EmployeeInfo, ShiftEntry, ShiftStatus, StoreInfo, ScheduleRegime } from './types';
+import {
+  DepartmentInfo,
+  EmployeeInfo,
+  FeedbackEntry,
+  ShiftEntry,
+  ShiftStatus,
+  StoreInfo,
+  ScheduleRegime
+} from './types';
 import type { ShiftStatus as PrismaShiftStatus } from '@prisma/client';
 import {
   getPersistedStores,
@@ -9,7 +17,9 @@ import {
   getPersistedEmployees,
   savePersistedEmployees,
   getPersistedShifts,
-  savePersistedShifts
+  savePersistedShifts,
+  getPersistedFeedbacks,
+  savePersistedFeedbacks
 } from './fileStorage';
 
 let dbAvailableCache: boolean | null = null;
@@ -1015,4 +1025,242 @@ export async function seedDefaultDataIfEmpty(): Promise<void> {
       console.warn('Falha no seed do Prisma:', e);
     }
   }
+}
+
+// --- GERENCIAMENTO DE FEEDBACKS DE COLABORADORES (COM ASSINATURAS DIGITAIS) ---
+
+export async function getFeedbacks(storeId?: string, employeeId?: string): Promise<FeedbackEntry[]> {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
+    try {
+      const rows = await (prisma as any).employeeFeedback.findMany({
+        where: {
+          ...(storeId ? { storeId } : {}),
+          ...(employeeId ? { employeeId } : {})
+        },
+        orderBy: [{ feedbackDate: 'desc' }, { createdAt: 'desc' }]
+      });
+      if (Array.isArray(rows) && rows.length > 0) {
+        const stores = getPersistedStores();
+        return rows.map((r: any) => {
+          const st = stores.find((s) => s.id === r.storeId);
+          return {
+            id: r.id,
+            storeId: r.storeId,
+            storeCode: st?.code ?? null,
+            storeName: st?.name ?? null,
+            employeeId: r.employeeId,
+            employeeName: r.employeeName,
+            employeeRole: r.employeeRole ?? null,
+            employeeMatricula: r.employeeMatricula ?? null,
+            departmentName: r.departmentName ?? null,
+            feedbackDate: r.feedbackDate,
+            responsibleName: r.responsibleName,
+            description: r.description,
+            additionalNotes: r.additionalNotes ?? null,
+            employeeSignature: r.employeeSignature ?? null,
+            managerSignature: r.managerSignature ?? null,
+            finalized: Boolean(r.finalized),
+            finalizedAt: r.finalizedAt ?? null,
+            createdByEmail: r.createdByEmail,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+            updatedByEmail: r.updatedByEmail ?? null
+          };
+        });
+      }
+    } catch (e) {
+      console.warn('Erro ao consultar feedbacks via Prisma, usando armazenamento persistido:', e);
+    }
+  }
+
+  let list = getPersistedFeedbacks();
+  if (storeId) {
+    list = list.filter((f) => f.storeId === storeId);
+  }
+  if (employeeId) {
+    list = list.filter((f) => f.employeeId === employeeId);
+  }
+  return [...list].sort(
+    (a, b) =>
+      (b.feedbackDate || '').localeCompare(a.feedbackDate || '') ||
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+  );
+}
+
+export async function createFeedback(input: {
+  storeId: string;
+  employeeId: string;
+  employeeName: string;
+  employeeRole?: string | null;
+  employeeMatricula?: string | null;
+  departmentName?: string | null;
+  feedbackDate: string;
+  responsibleName: string;
+  description: string;
+  additionalNotes?: string | null;
+  employeeSignature?: string | null;
+  managerSignature?: string | null;
+  createdByEmail: string;
+}): Promise<FeedbackEntry> {
+  const nowIso = new Date().toISOString();
+  const stores = getPersistedStores();
+  const st = stores.find((s) => s.id === input.storeId);
+  const empSig = input.employeeSignature && input.employeeSignature.startsWith('data:image/') ? input.employeeSignature : null;
+  const mgrSig = input.managerSignature && input.managerSignature.startsWith('data:image/') ? input.managerSignature : null;
+  const isFinalized = Boolean(empSig && mgrSig);
+
+  const entry: FeedbackEntry = {
+    id: `FB-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+    storeId: input.storeId,
+    storeCode: st?.code ?? null,
+    storeName: st?.name ?? null,
+    employeeId: input.employeeId,
+    employeeName: input.employeeName.trim(),
+    employeeRole: input.employeeRole?.trim() || null,
+    employeeMatricula: input.employeeMatricula?.trim() || null,
+    departmentName: input.departmentName?.trim() || null,
+    feedbackDate: input.feedbackDate,
+    responsibleName: input.responsibleName.trim(),
+    description: input.description.trim(),
+    additionalNotes: input.additionalNotes?.trim() || null,
+    employeeSignature: empSig,
+    managerSignature: mgrSig,
+    finalized: isFinalized,
+    finalizedAt: isFinalized ? nowIso : null,
+    createdByEmail: input.createdByEmail,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    updatedByEmail: input.createdByEmail
+  };
+
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
+    try {
+      await (prisma as any).employeeFeedback.create({
+        data: {
+          id: entry.id,
+          storeId: entry.storeId,
+          employeeId: entry.employeeId,
+          employeeName: entry.employeeName,
+          employeeRole: entry.employeeRole,
+          employeeMatricula: entry.employeeMatricula,
+          departmentName: entry.departmentName,
+          feedbackDate: entry.feedbackDate,
+          responsibleName: entry.responsibleName,
+          description: entry.description,
+          additionalNotes: entry.additionalNotes,
+          employeeSignature: entry.employeeSignature,
+          managerSignature: entry.managerSignature,
+          finalized: entry.finalized,
+          finalizedAt: entry.finalizedAt,
+          createdByEmail: entry.createdByEmail,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+          updatedByEmail: entry.updatedByEmail
+        }
+      });
+    } catch (e) {
+      console.warn('Erro ao salvar feedback no Prisma, salvando em arquivo permanente:', e);
+    }
+  }
+
+  const all = getPersistedFeedbacks();
+  all.unshift(entry);
+  savePersistedFeedbacks(all);
+  return entry;
+}
+
+export async function addFeedbackSignatures(
+  id: string,
+  data: {
+    employeeSignature?: string | null;
+    managerSignature?: string | null;
+    updatedByEmail: string;
+  },
+  fallbackRecord?: FeedbackEntry
+): Promise<{ feedback: FeedbackEntry | null; locked?: boolean }> {
+  const all = getPersistedFeedbacks();
+  const idx = all.findIndex((f) => f.id === id);
+  const current = idx >= 0 ? all[idx] : fallbackRecord || null;
+
+  if (!current) {
+    return { feedback: null };
+  }
+
+  // Proteção: não permite alterar feedback já finalizado (assinado por ambas as partes)
+  if (current.finalized || (current.employeeSignature && current.managerSignature)) {
+    return { feedback: current, locked: true };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextEmpSig =
+    current.employeeSignature ||
+    (data.employeeSignature && data.employeeSignature.startsWith('data:image/')
+      ? data.employeeSignature
+      : null);
+  const nextMgrSig =
+    current.managerSignature ||
+    (data.managerSignature && data.managerSignature.startsWith('data:image/')
+      ? data.managerSignature
+      : null);
+  const nextFinalized = Boolean(nextEmpSig && nextMgrSig);
+
+  const updated: FeedbackEntry = {
+    ...current,
+    employeeSignature: nextEmpSig,
+    managerSignature: nextMgrSig,
+    finalized: nextFinalized,
+    finalizedAt: nextFinalized ? nowIso : null,
+    updatedAt: nowIso,
+    updatedByEmail: data.updatedByEmail
+  };
+
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
+    try {
+      await (prisma as any).employeeFeedback.upsert({
+        where: { id: updated.id },
+        update: {
+          employeeSignature: updated.employeeSignature,
+          managerSignature: updated.managerSignature,
+          finalized: updated.finalized,
+          finalizedAt: updated.finalizedAt,
+          updatedAt: updated.updatedAt,
+          updatedByEmail: updated.updatedByEmail
+        },
+        create: {
+          id: updated.id,
+          storeId: updated.storeId,
+          employeeId: updated.employeeId,
+          employeeName: updated.employeeName,
+          employeeRole: updated.employeeRole,
+          employeeMatricula: updated.employeeMatricula,
+          departmentName: updated.departmentName,
+          feedbackDate: updated.feedbackDate,
+          responsibleName: updated.responsibleName,
+          description: updated.description,
+          additionalNotes: updated.additionalNotes,
+          employeeSignature: updated.employeeSignature,
+          managerSignature: updated.managerSignature,
+          finalized: updated.finalized,
+          finalizedAt: updated.finalizedAt,
+          createdByEmail: updated.createdByEmail,
+          createdAt: updated.createdAt,
+          updatedAt: updated.updatedAt,
+          updatedByEmail: updated.updatedByEmail
+        }
+      });
+    } catch (e) {
+      console.warn('Erro ao atualizar assinatura do feedback no Prisma:', e);
+    }
+  }
+
+  if (idx >= 0) {
+    all[idx] = updated;
+  } else {
+    all.unshift(updated);
+  }
+  savePersistedFeedbacks(all);
+  return { feedback: updated };
 }

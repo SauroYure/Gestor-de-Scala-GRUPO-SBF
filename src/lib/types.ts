@@ -68,7 +68,39 @@ export type AuditActionType =
   | 'DEPARTMENT_CREATE'
   | 'DEPARTMENT_UPDATE'
   | 'STORE_CREATE'
-  | 'USER_UPDATE';
+  | 'USER_UPDATE'
+  | 'FEEDBACK_CREATE'
+  | 'FEEDBACK_UPDATE';
+
+export type FeedbackSignatureStatus =
+  | 'ASSINADO_AMBOS'
+  | 'PENDENTE_COLABORADOR'
+  | 'PENDENTE_RESPONSAVEL'
+  | 'SEM_ASSINATURAS';
+
+export interface FeedbackEntry {
+  id: string;
+  storeId: string;
+  storeCode?: string | null;
+  storeName?: string | null;
+  employeeId: string;
+  employeeName: string;
+  employeeRole?: string | null;
+  employeeMatricula?: string | null;
+  departmentName?: string | null;
+  feedbackDate: string; // YYYY-MM-DD
+  responsibleName: string;
+  description: string;
+  additionalNotes?: string | null;
+  employeeSignature?: string | null; // PNG data URL
+  managerSignature?: string | null; // PNG data URL
+  finalized: boolean; // true quando assinado por ambos (bloqueia alterações)
+  finalizedAt?: string | null;
+  createdByEmail: string;
+  createdAt: string; // ISO timestamp
+  updatedAt: string; // ISO timestamp
+  updatedByEmail?: string | null;
+}
 
 export interface AuditLogEntry {
   id: string;

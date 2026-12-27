@@ -69,7 +69,9 @@ const ACTION_META: Record<AuditActionType, { label: string; cls: string }> = {
   DEPARTMENT_CREATE: { label: 'Novo Time', cls: 'bg-[#A855F7]/15 text-[#C084FC] border-[#A855F7]/35' },
   DEPARTMENT_UPDATE: { label: 'Editar Time', cls: 'bg-[#A855F7]/15 text-[#C084FC] border-[#A855F7]/35' },
   STORE_CREATE: { label: 'Nova Loja / Backup', cls: 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/35' },
-  USER_UPDATE: { label: 'Acesso / Senha', cls: 'bg-[#FFC400]/15 text-[#FFC400] border-[#FFC400]/35' }
+  USER_UPDATE: { label: 'Acesso / Senha', cls: 'bg-[#FFC400]/15 text-[#FFC400] border-[#FFC400]/35' },
+  FEEDBACK_CREATE: { label: 'Novo Feedback', cls: 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/35' },
+  FEEDBACK_UPDATE: { label: 'Assin. Feedback', cls: 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/35' }
 };
 
 const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];

@@ -220,12 +220,24 @@ function groupShiftsByMonth(shifts: ShiftEntry[]): Map<string, ShiftEntry[]> {
  */
 export async function persistDatabaseToCloud(
   db: DatabaseSchema,
-  options: { syncCore?: boolean; shiftMonths?: string[]; syncAllMonths?: boolean; syncAudit?: boolean } = {}
+  options: {
+    syncCore?: boolean;
+    shiftMonths?: string[];
+    syncAllMonths?: boolean;
+    syncAudit?: boolean;
+    syncFeedbacks?: boolean;
+  } = {}
 ): Promise<boolean> {
   if (!isCloudSyncEnabled()) return false;
   if (Date.now() < cloudUnavailableUntil) return false;
 
-  const { syncCore = true, shiftMonths, syncAllMonths = false, syncAudit = false } = options;
+  const {
+    syncCore = true,
+    shiftMonths,
+    syncAllMonths = false,
+    syncAudit = false,
+    syncFeedbacks = false
+  } = options;
   const updatedAt = db.lastUpdated || new Date().toISOString();
 
   try {
@@ -271,6 +283,12 @@ export async function persistDatabaseToCloud(
       }
     }
 
+    if (syncFeedbacks) {
+      const feedbacks = Array.isArray(db.feedbacks) ? db.feedbacks : [];
+      const wroteFb = await writeCloudKey('feedbacks', JSON.stringify(feedbacks), updatedAt);
+      if (!wroteFb) ok = false;
+    }
+
     return ok;
   } catch (err: any) {
     lastCloudError = err?.message || 'Erro ao persistir na Vercel Storage';
@@ -286,19 +304,31 @@ export async function persistDatabaseToCloud(
 export async function hydrateDatabaseFromCloud(
   currentDb: DatabaseSchema,
   applyMergedDb: (next: DatabaseSchema) => void,
-  options: { targetMonth?: string; force?: boolean; loadAllMonths?: boolean; loadAudit?: boolean } = {}
+  options: {
+    targetMonth?: string;
+    force?: boolean;
+    loadAllMonths?: boolean;
+    loadAudit?: boolean;
+    loadFeedbacks?: boolean;
+  } = {}
 ): Promise<boolean> {
   if (!isCloudSyncEnabled()) return false;
   if (Date.now() < cloudUnavailableUntil) return false;
 
-  const { targetMonth, force = false, loadAllMonths = false, loadAudit = false } = options;
+  const {
+    targetMonth,
+    force = false,
+    loadAllMonths = false,
+    loadAudit = false,
+    loadFeedbacks = false
+  } = options;
   const now = Date.now();
   const needCore = force || loadAllMonths || now - lastCoreHydrateAt > CORE_HYDRATE_TTL_MS;
   const needMonth =
     Boolean(targetMonth) &&
     (force || now - (loadedMonthsAt.get(targetMonth!) || 0) > CORE_HYDRATE_TTL_MS);
 
-  if (!needCore && !needMonth && !loadAllMonths && !loadAudit) {
+  if (!needCore && !needMonth && !loadAllMonths && !loadAudit && !loadFeedbacks) {
     return true;
   }
 
@@ -310,7 +340,8 @@ export async function hydrateDatabaseFromCloud(
       employees: [...(currentDb.employees || [])],
       shifts: [...(currentDb.shifts || [])],
       users: [...(currentDb.users || [])],
-      auditLogs: [...(currentDb.auditLogs || [])]
+      auditLogs: [...(currentDb.auditLogs || [])],
+      feedbacks: [...(currentDb.feedbacks || [])]
     };
 
     let updated = false;
@@ -378,6 +409,17 @@ export async function hydrateDatabaseFromCloud(
         const parsedLogs = JSON.parse(auditRes.value);
         if (Array.isArray(parsedLogs)) {
           nextDb.auditLogs = parsedLogs;
+          updated = true;
+        }
+      }
+    }
+
+    if (loadFeedbacks) {
+      const fbRes = await readCloudKey('feedbacks');
+      if (fbRes.ok && fbRes.found && fbRes.value) {
+        const parsedFbs = JSON.parse(fbRes.value);
+        if (Array.isArray(parsedFbs)) {
+          nextDb.feedbacks = parsedFbs;
           updated = true;
         }
       }

@@ -22,6 +22,7 @@ import TeamManagerModal from '@/components/TeamManagerModal';
 import CopyWeekModal from '@/components/CopyWeekModal';
 import AdminDataModal from '@/components/AdminDataModal';
 import FloorPlanOrganizerModal from '@/components/FloorPlanOrganizerModal';
+import FeedbackModal from '@/components/FeedbackModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
@@ -70,7 +71,8 @@ import {
   Moon,
   Database,
   MapPin,
-  ArrowUpDown
+  ArrowUpDown,
+  MessageSquareText
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -95,6 +97,7 @@ export default function HomePage() {
   const [isAdminDataModalOpen, setIsAdminDataModalOpen] = useState(false);
   const [isCopyWeekModalOpen, setIsCopyWeekModalOpen] = useState(false);
   const [isFloorPlanModalOpen, setIsFloorPlanModalOpen] = useState(false);
+  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
   const [groupByShiftPeriod, setGroupByShiftPeriod] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -190,6 +193,7 @@ export default function HomePage() {
     setIsStoreModalOpen(false);
     setIsAccessModalOpen(false);
     setIsAdminDataModalOpen(false);
+    setIsFeedbackModalOpen(false);
     setIsEmployeeModalOpen(false);
   };
 
@@ -1139,6 +1143,18 @@ export default function HomePage() {
             </div>
           )}
 
+          {/* BOTÃO FEEDBACK (DISPONÍVEL NO MENU PRINCIPAL PARA LOJAS E PROGRAMADOR) */}
+          <button
+            type="button"
+            onClick={() => setIsFeedbackModalOpen(true)}
+            disabled={!selectedStoreId}
+            className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-[#00C781]/10 border border-[#00C781]/40 hover:border-[#00C781] hover:bg-[#00C781]/20 text-[#00C781] text-xs font-semibold transition shadow-sm disabled:opacity-50"
+            title="Registrar e consultar feedbacks de colaboradores com assinatura digital e PDF"
+          >
+            <MessageSquareText className="w-4 h-4" />
+            <span>Feedback</span>
+          </button>
+
           {/* BOTÕES EXCLUSIVOS DO PROGRAMADOR: DADOS & HISTÓRICO + ACESSOS */}
           {isSuperAdmin && (
             <>
@@ -1833,6 +1849,17 @@ export default function HomePage() {
           });
           setTimeout(() => setFeedbackMessage(null), 3500);
         }}
+      />
+
+      {/* MÓDULO DE FEEDBACK CORPORATIVO COM ASSINATURAS DIGITAIS, HISTÓRICO E PDF */}
+      <FeedbackModal
+        isOpen={isFeedbackModalOpen}
+        onClose={() => setIsFeedbackModalOpen(false)}
+        storeId={selectedStoreId}
+        storeName={activeStore?.name}
+        storeCode={activeStore?.code}
+        currentUser={currentUser}
+        employees={allStoreEmployees.length > 0 ? allStoreEmployees : employees}
       />
 
       {/* MODAL GERENCIADOR DE ACESSOS (EXCLUSIVO PROGRAMADOR) */}

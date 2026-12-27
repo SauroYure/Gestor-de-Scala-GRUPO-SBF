@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser, AuditLogEntry } from './types';
+import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser, AuditLogEntry, FeedbackEntry } from './types';
 import bundledDatabaseJson from '../../data/app_database.json';
 import { hydrateDatabaseFromCloud, persistDatabaseToCloud, getCloudSyncStatus } from './cloudStorage';
 
@@ -13,6 +13,7 @@ export interface DatabaseSchema {
   shifts: ShiftEntry[];
   users?: StoredUser[];
   auditLogs?: AuditLogEntry[];
+  feedbacks?: FeedbackEntry[];
   lastUpdated: string;
 }
 
@@ -36,6 +37,7 @@ function cloneBundledDatabase(): DatabaseSchema {
     shifts: Array.isArray(raw.shifts) ? raw.shifts : [],
     users: Array.isArray(raw.users) ? raw.users : [],
     auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
+    feedbacks: Array.isArray(raw.feedbacks) ? raw.feedbacks : [],
     lastUpdated: raw.lastUpdated || new Date().toISOString()
   };
 }
@@ -156,6 +158,7 @@ function ensureDataFile(): DatabaseSchema {
     if (!parsed.employees || !Array.isArray(parsed.employees)) parsed.employees = INITIAL_EMPLOYEES;
     if (!parsed.shifts || !Array.isArray(parsed.shifts)) parsed.shifts = [];
     if (!parsed.auditLogs || !Array.isArray(parsed.auditLogs)) parsed.auditLogs = [];
+    if (!parsed.feedbacks || !Array.isArray(parsed.feedbacks)) parsed.feedbacks = [];
 
     memoryCache = parsed;
     return parsed;
@@ -216,6 +219,7 @@ export async function ensureCloudHydrated(options?: {
   force?: boolean;
   loadAllMonths?: boolean;
   loadAudit?: boolean;
+  loadFeedbacks?: boolean;
 }): Promise<boolean> {
   const current = ensureDataFile();
   return hydrateDatabaseFromCloud(
@@ -245,6 +249,7 @@ export async function syncCloudAfterWrite(options?: {
   shiftMonths?: string[];
   syncAllMonths?: boolean;
   syncAudit?: boolean;
+  syncFeedbacks?: boolean;
 }): Promise<boolean> {
   const current = ensureDataFile();
   return persistDatabaseToCloud(current, options);
@@ -352,6 +357,18 @@ export function appendAuditLog(
 export function savePersistedAuditLogs(logs: AuditLogEntry[]): void {
   const db = ensureDataFile();
   db.auditLogs = logs.slice(0, MAX_AUDIT_LOGS);
+  flushToDisk(db);
+}
+
+// FEEDBACKS DE COLABORADORES (COM ASSINATURAS DIGITAIS)
+export function getPersistedFeedbacks(): FeedbackEntry[] {
+  const db = ensureDataFile();
+  return Array.isArray(db.feedbacks) ? db.feedbacks : [];
+}
+
+export function savePersistedFeedbacks(feedbacks: FeedbackEntry[]): void {
+  const db = ensureDataFile();
+  db.feedbacks = feedbacks;
   flushToDisk(db);
 }
 

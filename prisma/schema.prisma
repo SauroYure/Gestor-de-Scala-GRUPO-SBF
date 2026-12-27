@@ -73,3 +73,28 @@ model ShiftSchedule {
   @@unique([employeeId, date])
   @@index([date])
 }
+
+model EmployeeFeedback {
+  id                String   @id @default(cuid())
+  storeId           String
+  employeeId        String
+  employeeName      String
+  employeeRole      String?
+  employeeMatricula String?
+  departmentName    String?
+  feedbackDate      String
+  responsibleName   String
+  description       String
+  additionalNotes   String?
+  employeeSignature String?
+  managerSignature  String?
+  finalized         Boolean  @default(false)
+  finalizedAt       String?
+  createdByEmail    String
+  createdAt         String
+  updatedAt         String
+  updatedByEmail    String?
+
+  @@index([storeId])
+  @@index([employeeId])
+}
