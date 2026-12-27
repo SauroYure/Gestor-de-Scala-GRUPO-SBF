@@ -9,6 +9,7 @@ const VIEW_STATE_PREFIX = 'sbf_view_state_v1:';
 const AUDIT_LOG_KEY = 'sbf_audit_logs_v1';
 const EMP_ORDER_PREFIX = 'sbf_emp_order_v1:';
 const FEEDBACK_STORAGE_PREFIX = 'sbf_feedbacks_v1:';
+const DELETED_FEEDBACK_PREFIX = 'sbf_deleted_feedbacks_v1:';
 
 function buildKey(storeId: string, year: number, month: number): string {
   const ym = `${year}-${String(month).padStart(2, '0')}`;
@@ -609,14 +610,41 @@ function readFeedbackOverrideMap(storeId: string): Record<string, FeedbackEntry>
   }
 }
 
+function readDeletedFeedbackIds(storeId: string): string[] {
+  if (typeof window === 'undefined' || !storeId) return [];
+  try {
+    const raw = window.localStorage.getItem(`${DELETED_FEEDBACK_PREFIX}${storeId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function saveLocalFeedbackOverride(storeId: string, feedback: FeedbackEntry): void {
   if (typeof window === 'undefined' || !storeId || !feedback?.id) return;
   const map = readFeedbackOverrideMap(storeId);
   map[feedback.id] = feedback;
   try {
     window.localStorage.setItem(`${FEEDBACK_STORAGE_PREFIX}${storeId}`, JSON.stringify(map));
+    const deleted = readDeletedFeedbackIds(storeId).filter((id) => id !== feedback.id);
+    window.localStorage.setItem(`${DELETED_FEEDBACK_PREFIX}${storeId}`, JSON.stringify(deleted));
   } catch {
     // ignora quota cheia
+  }
+}
+
+export function markLocalFeedbackDeleted(storeId: string, feedbackId: string): void {
+  if (typeof window === 'undefined' || !storeId || !feedbackId) return;
+  const map = readFeedbackOverrideMap(storeId);
+  delete map[feedbackId];
+  try {
+    window.localStorage.setItem(`${FEEDBACK_STORAGE_PREFIX}${storeId}`, JSON.stringify(map));
+    const deleted = Array.from(new Set([...readDeletedFeedbackIds(storeId), feedbackId]));
+    window.localStorage.setItem(`${DELETED_FEEDBACK_PREFIX}${storeId}`, JSON.stringify(deleted));
+  } catch {
+    // ignora
   }
 }
 
@@ -624,13 +652,16 @@ export function mergeFeedbacksWithLocalOverrides(
   storeId: string,
   serverFeedbacks: FeedbackEntry[]
 ): FeedbackEntry[] {
+  const deletedSet = storeId ? new Set(readDeletedFeedbackIds(storeId)) : new Set<string>();
   const byId = new Map<string, FeedbackEntry>();
   for (const fb of serverFeedbacks) {
+    if (deletedSet.has(fb.id)) continue;
     byId.set(fb.id, fb);
   }
   if (storeId) {
     const localMap = readFeedbackOverrideMap(storeId);
     for (const fb of Object.values(localMap)) {
+      if (deletedSet.has(fb.id)) continue;
       const existing = byId.get(fb.id);
       if (!existing || (fb.updatedAt || '') >= (existing.updatedAt || '')) {
         byId.set(fb.id, fb);

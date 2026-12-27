@@ -70,7 +70,8 @@ export type AuditActionType =
   | 'STORE_CREATE'
   | 'USER_UPDATE'
   | 'FEEDBACK_CREATE'
-  | 'FEEDBACK_UPDATE';
+  | 'FEEDBACK_UPDATE'
+  | 'FEEDBACK_DELETE';
 
 export type FeedbackSignatureStatus =
   | 'ASSINADO_AMBOS'

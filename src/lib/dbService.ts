@@ -1264,3 +1264,27 @@ export async function addFeedbackSignatures(
   savePersistedFeedbacks(all);
   return { feedback: updated };
 }
+
+export async function deleteFeedback(
+  id: string
+): Promise<{ deleted: boolean; removed?: FeedbackEntry }> {
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
+    try {
+      await (prisma as any).employeeFeedback.delete({
+        where: { id }
+      });
+    } catch (e) {
+      console.warn('Erro ao deletar feedback no Prisma, removendo do arquivo persistido:', e);
+    }
+  }
+
+  const all = getPersistedFeedbacks();
+  const target = all.find((f) => f.id === id);
+  const next = all.filter((f) => f.id !== id);
+  if (next.length !== all.length) {
+    savePersistedFeedbacks(next);
+    return { deleted: true, removed: target };
+  }
+  return { deleted: false };
+}

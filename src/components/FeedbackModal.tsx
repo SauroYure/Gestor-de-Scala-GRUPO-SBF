@@ -5,6 +5,7 @@ import { AuthUser, EmployeeInfo, FeedbackEntry } from '@/lib/types';
 import { authFetch } from '@/lib/apiClient';
 import {
   appendLocalAuditLog,
+  markLocalFeedbackDeleted,
   mergeFeedbacksWithLocalOverrides,
   saveLocalFeedbackOverride
 } from '@/lib/localShiftStore';
@@ -28,7 +29,8 @@ import {
   Clock,
   Save,
   PenTool,
-  Eye
+  Eye,
+  Trash2
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -666,6 +668,48 @@ export default function FeedbackModal({
     }
   };
 
+  const handleDeleteFeedback = async (fb: FeedbackEntry) => {
+    const confirmed = window.confirm(
+      `Tem certeza que deseja apagar o feedback de "${fb.employeeName}" (${formatBrDate(fb.feedbackDate)} • ${fb.id})? Esta ação não pode ser desfeita.`
+    );
+    if (!confirmed) return;
+
+    setIsSaving(true);
+    setFeedbackBanner(null);
+    try {
+      const qs = new URLSearchParams({
+        id: fb.id,
+        storeId: fb.storeId || storeId,
+        employeeName: fb.employeeName
+      });
+      const res = await authFetch(`/api/feedbacks?${qs.toString()}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedbackBanner({ type: 'error', text: data.error || 'Não foi possível apagar o feedback.' });
+        return;
+      }
+
+      markLocalFeedbackDeleted(fb.storeId || storeId, fb.id);
+      if (data.auditLog) appendLocalAuditLog(data.auditLog);
+
+      setFeedbacks((prev) => prev.filter((item) => item.id !== fb.id));
+      if (selectedFeedback?.id === fb.id) {
+        setSelectedFeedback(null);
+        setView('history');
+      }
+      setFeedbackBanner({
+        type: 'success',
+        text: `Feedback de "${fb.employeeName}" (${formatBrDate(fb.feedbackDate)}) apagado com sucesso.`
+      });
+    } catch {
+      setFeedbackBanner({ type: 'error', text: 'Erro de conexão ao apagar o feedback.' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-[#0D1117] border border-[#252B35] rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
@@ -1066,6 +1110,15 @@ export default function FeedbackModal({
                             <Printer className="w-3.5 h-3.5" />
                             PDF
                           </button>
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => handleDeleteFeedback(fb)}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#0D1117] hover:bg-[#E31B23]/15 border border-[#252B35] hover:border-[#E31B23]/60 text-xs font-semibold text-[#9CA3AF] hover:text-[#FF5252] transition disabled:opacity-50"
+                            title="Apagar este feedback"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                     );
@@ -1122,6 +1175,16 @@ export default function FeedbackModal({
                   >
                     <Printer className="w-4 h-4" />
                     Imprimir Documento
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleDeleteFeedback(selectedFeedback)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0D1117] hover:bg-[#E31B23]/15 border border-[#252B35] hover:border-[#E31B23]/60 text-[#9CA3AF] hover:text-[#FF5252] text-xs font-semibold transition disabled:opacity-50"
+                    title="Apagar este registro de feedback"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Apagar
                   </button>
                 </div>
               </div>

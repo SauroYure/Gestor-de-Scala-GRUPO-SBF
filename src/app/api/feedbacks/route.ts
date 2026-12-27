@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getEmployees, getFeedbacks, createFeedback, addFeedbackSignatures } from '@/lib/dbService';
+import { getEmployees, getFeedbacks, createFeedback, addFeedbackSignatures, deleteFeedback } from '@/lib/dbService';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
 import {
   ensureCloudHydrated,
@@ -251,6 +251,80 @@ export async function PUT(request: NextRequest) {
     console.error('Erro na rota PUT /api/feedbacks:', error);
     return NextResponse.json(
       { error: 'Erro ao atualizar assinaturas do feedback.' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/feedbacks?id=...
+ * Remove um registro de feedback respeitando o isolamento por loja e gravando log de auditoria.
+ */
+export async function DELETE(request: NextRequest) {
+  const auth = requireSession(request);
+  if (auth.response) return auth.response;
+
+  try {
+    await ensureCloudHydrated({ force: true, loadFeedbacks: true });
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    const storeIdParam = searchParams.get('storeId') || undefined;
+    const empNameParam = searchParams.get('employeeName') || undefined;
+
+    if (!id) {
+      return NextResponse.json({ error: 'ID do feedback é obrigatório.' }, { status: 400 });
+    }
+
+    const existingList = await getFeedbacks();
+    const existing = existingList.find((f) => f.id === id);
+
+    if (
+      auth.user.role !== 'SUPER_ADMIN' &&
+      existing &&
+      existing.storeId &&
+      existing.storeId !== auth.user.storeId
+    ) {
+      return NextResponse.json(
+        { error: 'Você só pode apagar feedbacks da sua própria loja.' },
+        { status: 403 }
+      );
+    }
+
+    const { deleted, removed } = await deleteFeedback(id);
+    const targetStoreId =
+      removed?.storeId ||
+      resolveAuthorizedStoreId(auth.user, storeIdParam) ||
+      null;
+    const targetName = removed?.employeeName || empNameParam || id;
+
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: targetStoreId,
+      action: 'FEEDBACK_DELETE',
+      entityName: targetName,
+      summary: `Apagou registro de feedback (${id}) de "${targetName}"${removed?.feedbackDate ? ` (data ${removed.feedbackDate})` : ''}`,
+      details: { feedbackId: id, deletedOnServer: deleted }
+    });
+
+    const cloudSaved = await syncCloudAfterWrite({
+      syncCore: false,
+      syncAudit: true,
+      syncFeedbacks: true
+    });
+
+    return NextResponse.json({
+      success: true,
+      id,
+      deleted,
+      cloudSaved,
+      auditLog
+    });
+  } catch (error) {
+    console.error('Erro na rota DELETE /api/feedbacks:', error);
+    return NextResponse.json(
+      { error: 'Erro ao apagar feedback.' },
       { status: 500 }
     );
   }
