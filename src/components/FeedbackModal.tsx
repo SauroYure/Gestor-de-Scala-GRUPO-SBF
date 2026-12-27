@@ -118,7 +118,8 @@ function printOrSaveFeedbackPdf(
 ) {
   const resolvedStore = fb.storeName || storeName || 'Grupo SBF';
   const resolvedCode = fb.storeCode || storeCode || 'SBF';
-  const sigStatus = getSignatureBadge(fb).label;
+  const sigBadge = getSignatureBadge(fb);
+  const sigStatus = sigBadge.label;
   const safeNameSlug = fb.employeeName.replace(/[^a-zA-Z0-9_-]/g, '_');
   const docTitle = `Feedback_${safeNameSlug}_${fb.feedbackDate}`;
 
@@ -128,19 +129,19 @@ function printOrSaveFeedbackPdf(
   <meta charset="utf-8" />
   <title>${escapeHtml(docTitle)}</title>
   <style>
-    @page { size: A4 portrait; margin: 14mm; }
-    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    @page { size: A4 portrait; margin: 13mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
-      color: #111827;
+      color: #000000;
       background: #ffffff;
       margin: 0;
       padding: 0;
-      font-size: 11.5pt;
+      font-size: 11pt;
       line-height: 1.5;
     }
     .doc-header {
-      border-bottom: 2.5px solid #111827;
+      border-bottom: 3px solid #B91C1C;
       padding-bottom: 12px;
       margin-bottom: 18px;
       display: flex;
@@ -152,32 +153,45 @@ function printOrSaveFeedbackPdf(
       display: inline-block;
       background: #111827;
       color: #ffffff;
-      font-weight: 800;
-      font-size: 9pt;
+      font-weight: 900;
+      font-size: 9.5pt;
       letter-spacing: 0.08em;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 4px;
+      border-left: 4px solid #E31B23;
       margin-bottom: 6px;
     }
     h1 {
       margin: 0;
       font-size: 16pt;
-      font-weight: 800;
+      font-weight: 900;
       letter-spacing: 0.02em;
       text-transform: uppercase;
-      color: #111827;
+      color: #000000;
     }
     .subtitle {
       margin: 4px 0 0;
-      font-size: 9.5pt;
-      color: #4B5563;
+      font-size: 10pt;
+      color: #1F2937;
     }
     .meta-right {
       text-align: right;
       font-size: 9pt;
-      color: #374151;
+      color: #111827;
     }
-    .meta-right strong { color: #111827; }
+    .meta-right strong { color: #000000; }
+    .status-pill {
+      display: inline-block;
+      margin-top: 5px;
+      padding: 3px 9px;
+      border-radius: 4px;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      border: 1.5px solid ${sigBadge.bothSigned ? '#047857' : '#B45309'};
+      background: ${sigBadge.bothSigned ? '#D1FAE5' : '#FEF3C7'};
+      color: ${sigBadge.bothSigned ? '#064E3B' : '#78350F'};
+    }
     .info-grid {
       width: 100%;
       border-collapse: collapse;
@@ -185,22 +199,24 @@ function printOrSaveFeedbackPdf(
       font-size: 10pt;
     }
     .info-grid td {
-      border: 1px solid #D1D5DB;
-      padding: 8px 10px;
+      border: 1.5px solid #374151;
+      padding: 8px 11px;
       vertical-align: top;
+      background: #FFFFFF;
     }
     .info-label {
       display: block;
       font-size: 8pt;
-      font-weight: 700;
+      font-weight: 800;
       text-transform: uppercase;
-      color: #6B7280;
+      color: #374151;
       letter-spacing: 0.04em;
-      margin-bottom: 2px;
+      margin-bottom: 3px;
     }
     .info-value {
-      font-weight: 600;
-      color: #111827;
+      font-weight: 700;
+      font-size: 10.5pt;
+      color: #000000;
     }
     .section {
       margin-bottom: 16px;
@@ -210,84 +226,88 @@ function printOrSaveFeedbackPdf(
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: #111827;
-      background: #F3F4F6;
-      border: 1px solid #D1D5DB;
+      color: #FFFFFF;
+      background: #1F2937;
+      border: 1.5px solid #111827;
       border-bottom: none;
-      padding: 6px 10px;
+      padding: 7px 12px;
       border-radius: 5px 5px 0 0;
     }
     .section-body {
-      border: 1px solid #D1D5DB;
-      padding: 12px 14px;
+      border: 1.5px solid #374151;
+      padding: 13px 15px;
       border-radius: 0 0 5px 5px;
       min-height: 95px;
       white-space: pre-wrap;
       word-break: break-word;
       font-size: 10.5pt;
-      color: #1F2937;
+      color: #000000;
       background: #FFFFFF;
     }
     .notes-body {
       min-height: 55px;
     }
     .signatures {
-      margin-top: 26px;
+      margin-top: 24px;
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 24px;
+      gap: 22px;
       page-break-inside: avoid;
     }
     .sig-card {
-      border: 1px solid #D1D5DB;
+      border: 1.5px solid #374151;
       border-radius: 6px;
       padding: 12px;
       text-align: center;
-      background: #FAFAFA;
+      background: #F9FAFB;
     }
     .sig-img-wrap {
-      height: 96px;
+      height: 100px;
       display: flex;
       align-items: center;
       justify-content: center;
       background: #FFFFFF;
-      border: 1px dashed #D1D5DB;
+      border: 1.5px solid #6B7280;
       border-radius: 4px;
       margin-bottom: 8px;
       overflow: hidden;
     }
     .sig-img-wrap img {
       max-width: 100%;
-      max-height: 92px;
+      max-height: 94px;
       object-fit: contain;
+      filter: contrast(1.45);
     }
     .sig-pending {
-      font-size: 9pt;
-      color: #9CA3AF;
+      font-size: 9.5pt;
+      color: #4B5563;
       font-style: italic;
+      font-weight: 600;
     }
     .sig-line {
-      border-top: 1px solid #111827;
+      border-top: 1.5px solid #000000;
       padding-top: 6px;
       margin-top: 4px;
     }
     .sig-name {
-      font-size: 10pt;
-      font-weight: 700;
-      color: #111827;
+      font-size: 10.5pt;
+      font-weight: 800;
+      color: #000000;
     }
     .sig-role {
       font-size: 8.5pt;
-      color: #4B5563;
+      font-weight: 700;
+      color: #1F2937;
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }
     .doc-footer {
-      margin-top: 24px;
+      margin-top: 22px;
       padding-top: 10px;
-      border-top: 1px solid #D1D5DB;
-      font-size: 8pt;
-      color: #6B7280;
+      border-top: 1.5px solid #374151;
+      font-size: 8.5pt;
+      color: #1F2937;
+      font-weight: 600;
       display: flex;
       justify-content: space-between;
       gap: 12px;
@@ -304,7 +324,7 @@ function printOrSaveFeedbackPdf(
     <div class="meta-right">
       <div>Protocolo: <strong>${escapeHtml(fb.id)}</strong></div>
       <div>Data do Feedback: <strong>${escapeHtml(formatBrDate(fb.feedbackDate))}</strong></div>
-      <div>Status: <strong>${escapeHtml(sigStatus)}</strong></div>
+      <div class="status-pill">${escapeHtml(sigStatus)}</div>
     </div>
   </div>
 

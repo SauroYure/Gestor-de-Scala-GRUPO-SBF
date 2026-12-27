@@ -416,7 +416,7 @@ export default function ScheduleGrid({
                       : `${day.weekdayName}, dia ${day.dayNum}`
                   }
                   className={`px-1.5 py-2.5 min-w-[36px] border-l border-[#252B35]/60 transition-colors ${day.closedHoliday
-                      ? 'bg-[#A855F7]/15 text-[#C084FC] font-bold border-l border-r border-[#A855F7]/35'
+                      ? 'bg-[#A855F7]/15 text-[#C084FC] font-bold border-l border-r border-[#A855F7]/35 th-holiday'
                       : day.isSun
                         ? 'bg-[#FFC400]/10 text-[#FFC400] font-semibold border-l border-r border-[#FFC400]/25 th-sunday'
                         : day.isSat
@@ -460,8 +460,8 @@ export default function ScheduleGrid({
                       key={`group-hdr-${row.period}`}
                       className={
                         isManha
-                          ? 'bg-[#FFC400]/10 border-t-2 border-[#FFC400]/35'
-                          : 'bg-[#38BDF8]/10 border-t-2 border-[#38BDF8]/35'
+                          ? 'bg-[#FFC400]/10 border-t-2 border-[#FFC400]/35 print-group-manha'
+                          : 'bg-[#38BDF8]/10 border-t-2 border-[#38BDF8]/35 print-group-fechamento'
                       }
                     >
                       <td
@@ -618,7 +618,7 @@ export default function ScheduleGrid({
 
                       {emp.workSector && (
                         <div
-                          className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/30 max-w-full"
+                          className="emp-sector-pill mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/30 max-w-full"
                           title={`Local / Setor no dia trabalhado: ${emp.workSector}`}
                         >
                           <MapPin className="w-2.5 h-2.5 shrink-0" />
@@ -740,6 +740,8 @@ export default function ScheduleGrid({
                                 : ''
                             }${shift?.notes ? ` • Obs: ${shift.notes}` : ''}`}
                             className={`w-7 h-7 mx-auto flex items-center justify-center rounded-md text-xs font-mono font-semibold border transition-all duration-150 hover:scale-105 active:scale-95 shadow-sm relative shift-badge shift-badge-${status} ${
+                              hasCustomDayHours || hasCustomDaySector ? 'shift-badge-custom' : ''
+                            } ${
                               hasCustomDayHours
                                 ? 'bg-[#FFC400]/15 border-[#FFC400]/70 text-[#FFC400] hover:border-[#FFC400]'
                                 : hasCustomDaySector
@@ -750,26 +752,26 @@ export default function ScheduleGrid({
                             {badgeInfo.code}
                             {hasCustomDayHours && (
                               <span
-                                className="absolute -top-1 -left-1 w-2 h-2 rounded-full bg-[#FFC400] border border-[#050608]"
+                                className="absolute -top-1 -left-1 w-2 h-2 rounded-full bg-[#FFC400] border border-[#050608] no-print"
                                 title={`Horário alterado neste dia: ${shiftHoursText}`}
                               />
                             )}
                             {hasCustomDaySector && (
                               <span
-                                className="absolute -bottom-1 -left-1 w-2 h-2 rounded-full bg-[#38BDF8] border border-[#050608]"
+                                className="absolute -bottom-1 -left-1 w-2 h-2 rounded-full bg-[#38BDF8] border border-[#050608] no-print"
                                 title={`Setor alterado neste dia: ${effectiveSector}`}
                               />
                             )}
                             {shift?.notes && !shift.notes.startsWith('Turno:') && !shift.notes.includes('Loja Fechada') && (
                               <span
-                                className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#1683FF] border border-[#050608]"
+                                className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#1683FF] border border-[#050608] no-print"
                                 title={`Observação: ${shift.notes}`}
                               />
                             )}
                           </button>
                           {hasCustomDayHours && (
                             <div
-                              className="text-[8.5px] font-mono font-semibold text-[#FFC400] leading-none mt-0.5 tracking-tighter"
+                              className="print-day-hours text-[8.5px] font-mono font-semibold text-[#FFC400] leading-none mt-0.5 tracking-tighter"
                               title={`Jornada alterada: ${shiftHoursText}`}
                             >
                               {effectiveEntry}
@@ -777,7 +779,7 @@ export default function ScheduleGrid({
                           )}
                           {hasCustomDaySector && (
                             <div
-                              className="text-[8px] font-medium text-[#38BDF8] leading-none mt-0.5 truncate max-w-[34px] mx-auto"
+                              className="print-day-sector text-[8px] font-medium text-[#38BDF8] leading-none mt-0.5 truncate max-w-[34px] mx-auto"
                               title={`Setor neste dia: ${effectiveSector}`}
                             >
                               {shortSectorLabel(effectiveSector)}
@@ -805,7 +807,7 @@ export default function ScheduleGrid({
 
           {/* LINHAS DE COBERTURA DIÁRIA (TOTAL, ABERTURA E FECHAMENTO) */}
           <tfoot>
-            <tr className="bg-[#11161D] font-medium text-xs border-t-2 border-[#252B35] text-[#9CA3AF]">
+            <tr className="print-foot-total bg-[#11161D] font-medium text-xs border-t-2 border-[#252B35] text-[#9CA3AF]">
               <td className="sticky left-0 z-20 bg-[#11161D] px-4 py-2.5 text-left font-heading font-semibold shadow-[2px_0_10px_rgba(0,0,0,0.5)] text-[#F5F7FA]">
                 Em Trabalho
               </td>
@@ -835,7 +837,7 @@ export default function ScheduleGrid({
             </tr>
 
             {/* COBERTURA DIÁRIA — ABERTURA */}
-            <tr className="bg-[#0D1117] font-medium text-[11px] border-t border-[#252B35]/70 text-[#FFC400]">
+            <tr className="print-foot-manha bg-[#0D1117] font-medium text-[11px] border-t border-[#252B35]/70 text-[#FFC400]">
               <td className="sticky left-0 z-20 bg-[#0D1117] px-4 py-2 text-left font-semibold shadow-[2px_0_10px_rgba(0,0,0,0.5)] text-[#FFC400]">
                 <span className="inline-flex items-center gap-1.5">
                   <Sun className="w-3.5 h-3.5 text-[#FFC400]" />
@@ -866,7 +868,7 @@ export default function ScheduleGrid({
             </tr>
 
             {/* COBERTURA DIÁRIA — FECHAMENTO */}
-            <tr className="bg-[#0D1117] font-medium text-[11px] border-t border-[#252B35]/70 text-[#38BDF8]">
+            <tr className="print-foot-fechamento bg-[#0D1117] font-medium text-[11px] border-t border-[#252B35]/70 text-[#38BDF8]">
               <td className="sticky left-0 z-20 bg-[#0D1117] px-4 py-2 text-left font-semibold shadow-[2px_0_10px_rgba(0,0,0,0.5)] text-[#38BDF8]">
                 <span className="inline-flex items-center gap-1.5">
                   <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
@@ -906,22 +908,22 @@ export default function ScheduleGrid({
           <span className="font-bold uppercase tracking-wider text-black">LEGENDA CLT:</span>
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
-              <strong className="border border-gray-400 px-1 py-0.2 rounded bg-gray-50">T</strong> Trabalho Regular
+              <strong className="border-2 border-gray-700 text-black px-1.5 py-0.2 rounded bg-white">T</strong> Trabalho Regular
             </span>
             <span className="flex items-center gap-1">
-              <strong className="border border-red-400 text-red-700 px-1 py-0.2 rounded bg-red-50">F</strong> Folga Semanal (FSR)
+              <strong className="border-2 border-red-700 text-red-900 px-1.5 py-0.2 rounded bg-red-200">F</strong> Folga Semanal (FSR)
             </span>
             <span className="flex items-center gap-1">
-              <strong className="border border-amber-400 text-amber-800 px-1 py-0.2 rounded bg-amber-50">FD</strong> Folga em Domingo (DSR)
+              <strong className="border-2 border-amber-700 text-amber-900 px-1.5 py-0.2 rounded bg-amber-300">FD</strong> Folga em Domingo (DSR)
             </span>
             <span className="flex items-center gap-1">
-              <strong className="border border-blue-400 text-blue-800 px-1 py-0.2 rounded bg-blue-50">FE</strong> Férias
+              <strong className="border-2 border-sky-700 text-sky-900 px-1.5 py-0.2 rounded bg-sky-200">FE</strong> Férias
             </span>
             <span className="flex items-center gap-1">
-              <strong className="border border-purple-400 text-purple-800 px-1 py-0.2 rounded bg-purple-50">A</strong> Atestado Médico
+              <strong className="border-2 border-purple-700 text-purple-900 px-1.5 py-0.2 rounded bg-purple-200">A</strong> Atestado Médico
             </span>
             <span className="flex items-center gap-1">
-              <strong className="border border-fuchsia-400 text-fuchsia-800 px-1 py-0.2 rounded bg-fuchsia-50">AF</strong> Afastamento
+              <strong className="border-2 border-fuchsia-700 text-fuchsia-900 px-1.5 py-0.2 rounded bg-fuchsia-200">AF</strong> Afastamento
             </span>
           </div>
           <span className="text-gray-600 italic">Afixação Obrigatória (Art. 74 § 2º CLT)</span>

@@ -119,7 +119,7 @@ body {
 
   .schedule-table-container {
     overflow: visible !important;
-    border: 1.5px solid #111827 !important;
+    border: 2px solid #000000 !important;
     box-shadow: none !important;
     border-radius: 4px !important;
     background: #ffffff !important;
@@ -127,7 +127,7 @@ body {
 
   table {
     font-size: 7pt !important;
-    color: #111827 !important;
+    color: #000000 !important;
     border-collapse: collapse !important;
     width: 100% !important;
     page-break-inside: auto;
@@ -139,57 +139,113 @@ body {
   }
 
   th, td {
-    border: 1px solid #9ca3af !important;
-    color: #111827 !important;
+    border: 1px solid #4b5563 !important;
+    color: #000000 !important;
     padding: 2.5px 1.5px !important;
     position: static !important;
     box-shadow: none !important;
   }
 
   th {
-    background: #f3f4f6 !important;
-    font-weight: 700 !important;
-    color: #111827 !important;
+    background: #1f2937 !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
     font-size: 7pt !important;
+    border-color: #111827 !important;
+  }
+
+  th * {
+    color: #ffffff !important;
   }
 
   th.th-sunday {
-    background: #fef3c7 !important;
-    color: #92400e !important;
-    border-color: #f59e0b !important;
+    background: #b45309 !important;
+    color: #ffffff !important;
+    border-color: #78350f !important;
+  }
+
+  th.th-holiday {
+    background: #6b21a8 !important;
+    color: #ffffff !important;
+    border-color: #4c1d95 !important;
+  }
+
+  tbody tr:nth-child(even) td {
+    background: #f8fafc !important;
+  }
+
+  tbody tr:nth-child(odd) td {
+    background: #ffffff !important;
   }
 
   td.td-sunday {
-    background: #fffbeb !important;
+    background: #fef9c3 !important;
+  }
+
+  /* Divisores de Turno (Manhã / Fechamento) na Impressão */
+  tr.print-group-manha td {
+    background: #fde68a !important;
+    color: #78350f !important;
+    border-top: 2px solid #b45309 !important;
+    border-bottom: 1.5px solid #b45309 !important;
+    font-weight: 800 !important;
+  }
+
+  tr.print-group-manha td * {
+    color: #78350f !important;
+  }
+
+  tr.print-group-fechamento td {
+    background: #bfdbfe !important;
+    color: #1e3a8a !important;
+    border-top: 2px solid #1d4ed8 !important;
+    border-bottom: 1.5px solid #1d4ed8 !important;
+    font-weight: 800 !important;
+  }
+
+  tr.print-group-fechamento td * {
+    color: #1e3a8a !important;
   }
 
   /* Coluna de Colaborador na Impressão */
   td.emp-col {
     background: #ffffff !important;
-    color: #111827 !important;
-    min-width: 160px !important;
-    max-width: 190px !important;
+    color: #000000 !important;
+    min-width: 165px !important;
+    max-width: 195px !important;
     padding: 3px 5px !important;
     position: static !important;
   }
 
   td.emp-col * {
-    color: #111827 !important;
+    color: #000000 !important;
     background: transparent !important;
     box-shadow: none !important;
   }
 
+  td.emp-col .emp-sector-pill {
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
+    border: 1px solid #2563eb !important;
+    font-weight: 700 !important;
+    padding: 0.5px 4px !important;
+  }
+
+  td.emp-col .emp-sector-pill * {
+    color: #1e3a8a !important;
+  }
+
   td.emp-col .emp-hours-box {
-    border: 1px solid #d1d5db !important;
-    background: #f9fafb !important;
-    padding: 1px 4px !important;
+    border: 1px solid #4b5563 !important;
+    background: #f3f4f6 !important;
+    padding: 1.5px 4px !important;
     font-size: 6.5pt !important;
     margin-top: 2px !important;
   }
 
-  /* Badges de Turno na Impressão */
+  /* Badges de Turno na Impressão (Alto Contraste para Colorido e P&B) */
   button.shift-badge {
-    border: 1px solid #9ca3af !important;
+    border: 1.5px solid #374151 !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -198,7 +254,7 @@ body {
     margin: 0 auto !important;
     border-radius: 3px !important;
     font-size: 7.5pt !important;
-    font-weight: 700 !important;
+    font-weight: 800 !important;
     line-height: 1 !important;
     transform: none !important;
     box-shadow: none !important;
@@ -206,50 +262,98 @@ body {
 
   button.shift-badge-TRABALHO {
     background: #ffffff !important;
-    color: #1f2937 !important;
-    border-color: #d1d5db !important;
+    color: #000000 !important;
+    border-color: #374151 !important;
+  }
+
+  button.shift-badge-custom {
+    background: #fef08a !important;
+    color: #713f12 !important;
+    border-color: #b45309 !important;
+    font-weight: 900 !important;
   }
 
   button.shift-badge-FOLGA {
-    background: #fee2e2 !important;
-    color: #991b1b !important;
-    border-color: #f87171 !important;
-    font-weight: 800 !important;
+    background: #fca5a5 !important;
+    color: #7f1d1d !important;
+    border-color: #b91c1c !important;
+    font-weight: 900 !important;
   }
 
   button.shift-badge-FOLGA_DOMINGO {
-    background: #fef3c7 !important;
-    color: #92400e !important;
-    border-color: #f59e0b !important;
-    font-weight: 800 !important;
+    background: #fcd34d !important;
+    color: #78350f !important;
+    border-color: #b45309 !important;
+    font-weight: 900 !important;
   }
 
   button.shift-badge-FERIAS {
-    background: #e0f2fe !important;
-    color: #0369a1 !important;
-    border-color: #38bdf8 !important;
+    background: #7dd3fc !important;
+    color: #0c4a6e !important;
+    border-color: #0369a1 !important;
+    font-weight: 900 !important;
   }
 
   button.shift-badge-ATESTADO {
-    background: #f3e8ff !important;
-    color: #6b21a8 !important;
-    border-color: #c084fc !important;
+    background: #d8b4fe !important;
+    color: #581c87 !important;
+    border-color: #7e22ce !important;
+    font-weight: 900 !important;
   }
 
   button.shift-badge-AFASTAMENTO {
-    background: #fae8ff !important;
-    color: #86198f !important;
-    border-color: #d946ef !important;
+    background: #f0abfc !important;
+    color: #701a75 !important;
+    border-color: #a21caf !important;
+    font-weight: 900 !important;
+  }
+
+  /* Horário e Setor Individual Alterado no Dia (Visível no Papel Branco) */
+  .print-day-hours {
+    color: #78350f !important;
+    background: #fef3c7 !important;
+    border: 0.5px solid #b45309 !important;
+    border-radius: 2px !important;
+    padding: 0.5px 1px !important;
+    font-weight: 800 !important;
+    font-size: 6pt !important;
+  }
+
+  .print-day-sector {
+    color: #1e3a8a !important;
+    background: #dbeafe !important;
+    border: 0.5px solid #2563eb !important;
+    border-radius: 2px !important;
+    padding: 0.5px 1px !important;
+    font-weight: 800 !important;
+    font-size: 6pt !important;
+  }
+
+  /* Rodapé de Cobertura Diária (Alto Contraste) */
+  tfoot tr.print-foot-total td {
+    background: #e5e7eb !important;
+    color: #000000 !important;
+    font-weight: 900 !important;
+    border-top: 2px solid #000000 !important;
+  }
+
+  tfoot tr.print-foot-manha td {
+    background: #fef3c7 !important;
+    color: #78350f !important;
     font-weight: 800 !important;
   }
 
-  tfoot tr {
-    background: #f3f4f6 !important;
-    font-weight: bold !important;
+  tfoot tr.print-foot-manha td * {
+    color: #78350f !important;
   }
 
-  tfoot td {
-    background: #f3f4f6 !important;
-    color: #111827 !important;
+  tfoot tr.print-foot-fechamento td {
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
+    font-weight: 800 !important;
+  }
+
+  tfoot tr.print-foot-fechamento td * {
+    color: #1e3a8a !important;
   }
 }
