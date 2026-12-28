@@ -10,7 +10,7 @@ import {
 import { generateCLTSchedule } from '@/lib/scheduleEngine';
 import { ShiftEntry, isAbsenceStatus } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, appendAuditLog } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, appendAuditLog, isCloudSyncEnabled } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -133,6 +133,12 @@ export async function POST(request: NextRequest) {
       shiftMonths: [monthKey, nextMonthKey],
       syncAudit: true
     });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o salvamento no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -190,7 +196,13 @@ export async function DELETE(request: NextRequest) {
       summary: `Removeu colaborador "${targetEmpBeforeDel?.name || id}"${targetEmpBeforeDel?.matricula ? ` (${targetEmpBeforeDel.matricula})` : ''}`
     });
     if (success) {
-      await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+      const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+      if (isCloudSyncEnabled() && !cloudSaved) {
+        return NextResponse.json(
+          { error: 'Não foi possível confirmar a exclusão no banco de dados. Tente novamente.' },
+          { status: 503 }
+        );
+      }
     }
     return NextResponse.json({ success, auditLog });
   } catch (error) {
@@ -396,7 +408,13 @@ export async function PUT(request: NextRequest) {
         summary: `Editou colaborador "${updated.name}" (${updated.matricula}) • ${updated.role || 'Sem cargo'}${updated.workSector ? ` • ${updated.workSector}` : ''} • ${updated.entryTime}–${updated.exitTime} (escala atualizada)`
       });
 
-      await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey], syncAudit: true });
+      const cloudSaved = await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey], syncAudit: true });
+      if (isCloudSyncEnabled() && !cloudSaved) {
+        return NextResponse.json(
+          { error: 'Não foi possível confirmar a atualização no banco de dados. Tente novamente.' },
+          { status: 503 }
+        );
+      }
 
       return NextResponse.json({
         success: true,
@@ -418,7 +436,13 @@ export async function PUT(request: NextRequest) {
         summary: `Editou colaborador "${updated.name}" (${updated.matricula}) • ${updated.role || 'Sem cargo'}${updated.workSector ? ` • ${updated.workSector}` : ''} • ${updated.entryTime}–${updated.exitTime}`
       });
 
-      await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+      const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+      if (isCloudSyncEnabled() && !cloudSaved) {
+        return NextResponse.json(
+          { error: 'Não foi possível confirmar a atualização no banco de dados. Tente novamente.' },
+          { status: 503 }
+        );
+      }
 
       return NextResponse.json({
         success: true,

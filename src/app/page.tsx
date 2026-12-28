@@ -457,9 +457,19 @@ export default function HomePage() {
         if (res.ok) {
           const data = await res.json();
           if (data.auditLog) appendLocalAuditLog(data.auditLog);
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          setFeedbackMessage({
+            type: 'error',
+            text: errData.error || 'Não foi possível salvar a nova ordem no banco de dados.'
+          });
         }
       } catch (err) {
         console.error('Erro ao persistir ordem dos colaboradores:', err);
+        setFeedbackMessage({
+          type: 'error',
+          text: 'Erro de conexão ao salvar a ordem dos colaboradores.'
+        });
       }
     },
     [allStoreEmployees, employees, selectedDeptId, selectedStoreId]
@@ -645,6 +655,10 @@ export default function HomePage() {
       }
     } catch (err) {
       console.error('Erro ao atualizar turno:', err);
+      setFeedbackMessage({
+        type: 'error',
+        text: 'Erro de conexão ao salvar a alteração no banco de dados. Tente novamente.'
+      });
     }
   };
 

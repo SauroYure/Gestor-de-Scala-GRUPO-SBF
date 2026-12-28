@@ -5,7 +5,8 @@ import {
   ensureCloudHydrated,
   syncCloudAfterWrite,
   getCloudSyncStatus,
-  appendAuditLog
+  appendAuditLog,
+  isCloudSyncEnabled
 } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
@@ -152,6 +153,12 @@ export async function POST(request: NextRequest) {
       syncAudit: true,
       syncFeedbacks: true
     });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o salvamento do feedback no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -240,6 +247,12 @@ export async function PUT(request: NextRequest) {
       syncAudit: true,
       syncFeedbacks: true
     });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o salvamento do feedback no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -313,6 +326,12 @@ export async function DELETE(request: NextRequest) {
       syncAudit: true,
       syncFeedbacks: true
     });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o salvamento do feedback no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       success: true,

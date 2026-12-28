@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStores, createStore, getDepartments, getEmployees } from '@/lib/dbService';
 import { ensureStoreUserAccount, requireSession, requireSuperAdmin } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog, isCloudSyncEnabled } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,6 +99,12 @@ export async function POST(request: NextRequest) {
 
     // Persiste permanentemente na nuvem (nova loja + 5 setores padrão + acesso da filial)
     const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o cadastro da filial no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
     const departments = await getDepartments(store.id);
 
     return NextResponse.json({ success: true, store, departments, storeAccount, cloudSaved, auditLog });

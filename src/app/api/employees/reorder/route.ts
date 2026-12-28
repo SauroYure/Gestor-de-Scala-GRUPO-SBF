@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { reorderEmployees } from '@/lib/dbService';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, appendAuditLog } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, appendAuditLog, isCloudSyncEnabled } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +46,12 @@ export async function POST(request: NextRequest) {
     });
 
     const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar a ordenação no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       success: true,

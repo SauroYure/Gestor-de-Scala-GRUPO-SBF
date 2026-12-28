@@ -1,10 +1,10 @@
 import { DatabaseSchema } from './fileStorage';
-import { getPrismaClient, disablePrismaClient } from './prisma';
+import { getPrismaClient, resetPrismaClient } from './prisma';
 import { ShiftEntry } from './types';
 
-const CORE_HYDRATE_TTL_MS = 2500;
-const UNAVAILABLE_BACKOFF_MS = 60000;
-const FETCH_TIMEOUT_MS = 8000;
+const CORE_HYDRATE_TTL_MS = 0; // Sempre lê o estado mais recente do banco central em cada requisição
+const UNAVAILABLE_BACKOFF_MS = 5000; // Backoff curto (5s) para recuperar rapidamente após cold-start do banco
+const FETCH_TIMEOUT_MS = 10000;
 
 let lastCoreHydrateAt = 0;
 let cloudUnavailableUntil = 0;
@@ -74,24 +74,31 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
 
 async function ensurePostgresStateTable(): Promise<boolean> {
   if (pgTableEnsured) return true;
-  const prisma = getPrismaClient();
-  if (!prisma) return false;
-  try {
-    await prisma.$executeRawUnsafe(
-      `CREATE TABLE IF NOT EXISTS sbf_app_state (
-        doc_key TEXT PRIMARY KEY,
-        payload TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`
-    );
-    pgTableEnsured = true;
-    return true;
-  } catch (err: any) {
-    cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
-    lastCloudError = `Postgres init error: ${err?.message || 'connection failed'}`;
-    void disablePrismaClient();
-    return false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const prisma = getPrismaClient();
+    if (!prisma) return false;
+    try {
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS sbf_app_state (
+          doc_key TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`
+      );
+      pgTableEnsured = true;
+      cloudUnavailableUntil = 0;
+      lastCloudError = null;
+      return true;
+    } catch (err: any) {
+      lastCloudError = `Postgres init error: ${err?.message || 'connection failed'}`;
+      await resetPrismaClient();
+      if (attempt === 1) {
+        cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+        return false;
+      }
+    }
   }
+  return false;
 }
 
 async function readCloudKey(key: string): Promise<{ found: boolean; value?: string; ok: boolean }> {
@@ -125,22 +132,29 @@ async function readCloudKey(key: string): Promise<{ found: boolean; value?: stri
   if (backend === 'vercel-postgres') {
     const ready = await ensurePostgresStateTable();
     if (!ready) return { found: false, ok: false };
-    const prisma = getPrismaClient();
-    if (!prisma) return { found: false, ok: false };
-    try {
-      const rows = (await prisma.$queryRawUnsafe(
-        `SELECT payload FROM sbf_app_state WHERE doc_key = $1 LIMIT 1`,
-        key
-      )) as Array<{ payload: string }>;
-      if (!rows || rows.length === 0) {
-        return { found: false, ok: true };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const prisma = getPrismaClient();
+      if (!prisma) return { found: false, ok: false };
+      try {
+        const rows = (await prisma.$queryRawUnsafe(
+          `SELECT payload FROM sbf_app_state WHERE doc_key = $1 LIMIT 1`,
+          key
+        )) as Array<{ payload: string }>;
+        cloudUnavailableUntil = 0;
+        lastCloudError = null;
+        if (!rows || rows.length === 0) {
+          return { found: false, ok: true };
+        }
+        return { found: true, value: rows[0].payload, ok: true };
+      } catch (err: any) {
+        lastCloudError = `Postgres read error: ${err?.message || 'query failed'}`;
+        pgTableEnsured = false;
+        await resetPrismaClient();
+        if (attempt === 1) {
+          cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+          return { found: false, ok: false };
+        }
       }
-      return { found: true, value: rows[0].payload, ok: true };
-    } catch (err: any) {
-      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
-      lastCloudError = `Postgres read error: ${err?.message || 'query failed'}`;
-      void disablePrismaClient();
-      return { found: false, ok: false };
     }
   }
 
@@ -179,25 +193,30 @@ async function writeCloudKey(key: string, value: string, updatedAt: string): Pro
   if (backend === 'vercel-postgres') {
     const ready = await ensurePostgresStateTable();
     if (!ready) return false;
-    const prisma = getPrismaClient();
-    if (!prisma) return false;
-    try {
-      await prisma.$executeRawUnsafe(
-        `INSERT INTO sbf_app_state (doc_key, payload, updated_at)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (doc_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at`,
-        key,
-        value,
-        updatedAt
-      );
-      cloudUnavailableUntil = 0;
-      lastCloudError = null;
-      return true;
-    } catch (err: any) {
-      cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
-      lastCloudError = `Postgres write error: ${err?.message || 'upsert failed'}`;
-      void disablePrismaClient();
-      return false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const prisma = getPrismaClient();
+      if (!prisma) return false;
+      try {
+        await prisma.$executeRawUnsafe(
+          `INSERT INTO sbf_app_state (doc_key, payload, updated_at)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (doc_key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at`,
+          key,
+          value,
+          updatedAt
+        );
+        cloudUnavailableUntil = 0;
+        lastCloudError = null;
+        return true;
+      } catch (err: any) {
+        lastCloudError = `Postgres write error: ${err?.message || 'upsert failed'}`;
+        pgTableEnsured = false;
+        await resetPrismaClient();
+        if (attempt === 1) {
+          cloudUnavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+          return false;
+        }
+      }
     }
   }
 
@@ -342,9 +361,9 @@ export async function hydrateDatabaseFromCloud(
     }
   }
   const needCore =
-    !skipCore && (force || loadAllMonths || now - lastCoreHydrateAt > CORE_HYDRATE_TTL_MS);
+    !skipCore && (force || loadAllMonths || now - lastCoreHydrateAt >= CORE_HYDRATE_TTL_MS);
   const monthsNeedingFetch = Array.from(requestedMonths).filter(
-    (ym) => force || now - (loadedMonthsAt.get(ym) || 0) > CORE_HYDRATE_TTL_MS
+    (ym) => force || now - (loadedMonthsAt.get(ym) || 0) >= CORE_HYDRATE_TTL_MS
   );
 
   if (

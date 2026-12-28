@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDepartments, createDepartment, updateDepartment, getEmployees } from '@/lib/dbService';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog, isCloudSyncEnabled } from '@/lib/fileStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,7 +72,13 @@ export async function POST(request: NextRequest) {
       summary: `Criou time "${department.name}"${department.leaderName ? ` (Líder: ${department.leaderName})` : ''}`
     });
 
-    await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o salvamento do time no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({ success: true, department, auditLog });
   } catch (error) {
@@ -168,7 +174,13 @@ export async function PUT(request: NextRequest) {
       summary: `Atualizou time "${updated.name}"${updated.leaderName ? ` (Líder: ${updated.leaderName})` : ''}${Array.isArray(memberIds) ? ` • ${memberIds.length} integrante(s)` : ''}`
     });
 
-    await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+    const cloudSaved = await syncCloudAfterWrite({ syncCore: true, syncAudit: true });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar a atualização do time no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
     const updatedEmployees = updated.storeId ? await getEmployees(updated.storeId) : [];
 
     return NextResponse.json({ success: true, department: updated, updatedEmployees, auditLog });

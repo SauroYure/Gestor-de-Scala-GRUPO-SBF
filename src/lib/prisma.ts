@@ -63,3 +63,20 @@ export async function disablePrismaClient(): Promise<void> {
     }
   }
 }
+
+/**
+ * Reinicia o cliente Prisma após falha transitória (ex.: cold-start do Neon Postgres),
+ * sem desabilitar permanentemente a conexão na instância serverless.
+ */
+export async function resetPrismaClient(): Promise<void> {
+  const current = globalForPrisma.prisma;
+  globalForPrisma.prisma = undefined;
+  globalForPrisma.prismaDisabled = false;
+  if (current) {
+    try {
+      await current.$disconnect();
+    } catch {
+      // ignora erro ao desconectar cliente com falha
+    }
+  }
+}

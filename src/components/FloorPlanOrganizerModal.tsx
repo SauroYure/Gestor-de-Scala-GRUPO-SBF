@@ -277,6 +277,7 @@ export default function FloorPlanOrganizerModal({
         }
 
         const savedResults: EmployeeInfo[] = [];
+        let failedCount = 0;
         for (const emp of changedEmps) {
           const nextSector = (draftDefaultSectors[emp.id] || '').trim() || null;
           const res = await authFetch('/api/employees', {
@@ -305,15 +306,27 @@ export default function FloorPlanOrganizerModal({
               savedResults.push(data.employee);
             }
           } else {
-            savedResults.push({ ...emp, workSector: nextSector });
+            failedCount++;
           }
         }
 
-        onEmployeesUpdated(savedResults);
-        setFeedback({
-          type: 'success',
-          text: `Lugares salvos com sucesso para ${savedResults.length} colaborador(es) (Manhã & Fechamento)!`
-        });
+        if (savedResults.length > 0) {
+          onEmployeesUpdated(savedResults);
+        }
+        if (failedCount > 0) {
+          setFeedback({
+            type: 'error',
+            text:
+              savedResults.length > 0
+                ? `${savedResults.length} salvo(s), mas ${failedCount} alteração(ões) não puderam ser gravadas no banco. Tente novamente.`
+                : 'Não foi possível salvar os lugares no banco de dados. Tente novamente.'
+          });
+        } else {
+          setFeedback({
+            type: 'success',
+            text: `Lugares salvos com sucesso para ${savedResults.length} colaborador(es) (Manhã & Fechamento)!`
+          });
+        }
       } else {
         // Modo por Dia Específico
         const changedDaily = employees.filter((emp) => {
@@ -330,6 +343,7 @@ export default function FloorPlanOrganizerModal({
         }
 
         const savedShifts: ShiftEntry[] = [];
+        let failedDailyCount = 0;
         for (const emp of changedDaily) {
           const existing = shiftByEmpAndDate.get(`${emp.id}_${selectedDateStr}`);
           const nextSectorRaw = (draftDailySectors[emp.id] || '').trim();
@@ -369,6 +383,8 @@ export default function FloorPlanOrganizerModal({
                 workSector: sectorToPersist
               }
             );
+          } else {
+            failedDailyCount++;
           }
         }
 
@@ -376,10 +392,20 @@ export default function FloorPlanOrganizerModal({
           onDailyShiftsUpdated(savedShifts);
         }
 
-        setFeedback({
-          type: 'success',
-          text: `Organização do dia ${format(parseISO(selectedDateStr), 'dd/MM/yyyy')} salva para ${savedShifts.length} colaborador(es)!`
-        });
+        if (failedDailyCount > 0) {
+          setFeedback({
+            type: 'error',
+            text:
+              savedShifts.length > 0
+                ? `${savedShifts.length} salvo(s), mas ${failedDailyCount} não puderam ser gravados no banco. Tente novamente.`
+                : 'Não foi possível salvar a organização diária no banco de dados. Tente novamente.'
+          });
+        } else {
+          setFeedback({
+            type: 'success',
+            text: `Organização do dia ${format(parseISO(selectedDateStr), 'dd/MM/yyyy')} salva para ${savedShifts.length} colaborador(es)!`
+          });
+        }
       }
     } catch (err) {
       console.error(err);

@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { StoreInfo, DepartmentInfo, EmployeeInfo, ShiftEntry, StoredUser, AuditLogEntry, FeedbackEntry } from './types';
 import bundledDatabaseJson from '../../data/app_database.json';
-import { hydrateDatabaseFromCloud, persistDatabaseToCloud, getCloudSyncStatus } from './cloudStorage';
+import { hydrateDatabaseFromCloud, persistDatabaseToCloud, getCloudSyncStatus, isCloudSyncEnabled } from './cloudStorage';
 
 export interface DatabaseSchema {
   stores: StoreInfo[];
@@ -257,7 +257,7 @@ export async function syncCloudAfterWrite(options?: {
   return persistDatabaseToCloud(current, options);
 }
 
-export { getCloudSyncStatus };
+export { getCloudSyncStatus, isCloudSyncEnabled };
 
 // LOJAS
 export function getPersistedStores(): StoreInfo[] {

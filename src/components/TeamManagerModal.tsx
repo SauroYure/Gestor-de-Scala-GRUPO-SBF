@@ -148,11 +148,15 @@ export default function TeamManagerModal({
           return emp;
         });
 
+        const serverEmps: EmployeeInfo[] | undefined =
+          Array.isArray(data.updatedEmployees) && data.updatedEmployees.length > 0
+            ? data.updatedEmployees
+            : undefined;
         setFeedback({
           type: 'success',
           text: `Time "${savedDept.name}" salvo com ${selectedMemberIds.length} colaborador(es)!`
         });
-        await onUpdated(savedDept.id, savedDept, mergedUpdatedEmps);
+        await onUpdated(savedDept.id, savedDept, serverEmps || mergedUpdatedEmps);
       } else {
         setFeedback({ type: 'error', text: data.error || 'Erro ao salvar time.' });
       }

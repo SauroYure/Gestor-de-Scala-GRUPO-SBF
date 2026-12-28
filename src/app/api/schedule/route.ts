@@ -3,7 +3,7 @@ import { getShiftsForMonth, getEmployees, saveOrUpdateShift, saveBatchShifts } f
 import { validateCLTCompliance } from '@/lib/cltValidator';
 import { ShiftEntry, ShiftStatus, SHIFT_LABELS } from '@/lib/types';
 import { requireSession, resolveAuthorizedStoreId } from '@/lib/auth';
-import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog } from '@/lib/fileStorage';
+import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog, isCloudSyncEnabled } from '@/lib/fileStorage';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -219,6 +219,12 @@ export async function POST(request: NextRequest) {
     });
 
     const cloudSaved = await syncCloudAfterWrite({ syncCore: false, shiftMonths, syncAudit: true });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar o salvamento do turno no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
 
     let complianceReport = null;
     if (year && month) {
