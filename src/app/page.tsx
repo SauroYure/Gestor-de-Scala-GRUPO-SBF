@@ -23,6 +23,7 @@ import CopyWeekModal from '@/components/CopyWeekModal';
 import AdminDataModal from '@/components/AdminDataModal';
 import FloorPlanOrganizerModal from '@/components/FloorPlanOrganizerModal';
 import FeedbackModal from '@/components/FeedbackModal';
+import DailySchedulePdfModal from '@/components/DailySchedulePdfModal';
 import { getStoreClosedHoliday } from '@/lib/holidays';
 import { authFetch, clearStoredAuthToken } from '@/lib/apiClient';
 import {
@@ -72,7 +73,8 @@ import {
   Database,
   MapPin,
   ArrowUpDown,
-  MessageSquareText
+  MessageSquareText,
+  CalendarDays
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -98,6 +100,7 @@ export default function HomePage() {
   const [isCopyWeekModalOpen, setIsCopyWeekModalOpen] = useState(false);
   const [isFloorPlanModalOpen, setIsFloorPlanModalOpen] = useState(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
+  const [isDailyPdfModalOpen, setIsDailyPdfModalOpen] = useState(false);
   const [groupByShiftPeriod, setGroupByShiftPeriod] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -194,6 +197,7 @@ export default function HomePage() {
     setIsAccessModalOpen(false);
     setIsAdminDataModalOpen(false);
     setIsFeedbackModalOpen(false);
+    setIsDailyPdfModalOpen(false);
     setIsEmployeeModalOpen(false);
   };
 
@@ -1435,6 +1439,17 @@ export default function HomePage() {
 
             <button
               type="button"
+              onClick={() => setIsDailyPdfModalOpen(true)}
+              disabled={isLoading || employees.length === 0}
+              className="flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-[#38BDF8] bg-[#38BDF8]/10 hover:bg-[#38BDF8]/20 border border-[#38BDF8]/40 hover:border-[#38BDF8] rounded-xl transition shadow-sm group disabled:opacity-50"
+              title="Gerar PDF ou imprimir a escala de um único dia filtrada por time/setor"
+            >
+              <CalendarDays className="w-3.5 h-3.5 text-[#38BDF8] group-hover:scale-110 transition-transform" />
+              <span>PDF do Dia (Setor)</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportPDF}
               className="flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-[#F5F7FA] bg-[#11161D] hover:bg-[#151C26] border border-[#252B35] hover:border-[#FFC400]/50 rounded-xl transition shadow-sm group"
               title="Exportar ou salvar escala em PDF oficial A4 Paisagem (Quadro de Revezamento CLT)"
@@ -1863,6 +1878,21 @@ export default function HomePage() {
           });
           setTimeout(() => setFeedbackMessage(null), 3500);
         }}
+      />
+
+      {/* MODAL DE PDF DIÁRIO FILTRADO POR TIME / SETOR */}
+      <DailySchedulePdfModal
+        isOpen={isDailyPdfModalOpen}
+        onClose={() => setIsDailyPdfModalOpen(false)}
+        year={selectedYear}
+        month={selectedMonth}
+        storeId={selectedStoreId}
+        storeName={activeStore?.name}
+        storeCode={activeStore?.code}
+        departments={departments}
+        initialDepartmentId={selectedDeptId}
+        initialEmployees={allStoreEmployees.length > 0 ? allStoreEmployees : employees}
+        initialShifts={shifts}
       />
 
       {/* MÓDULO DE FEEDBACK CORPORATIVO COM ASSINATURAS DIGITAIS, HISTÓRICO E PDF */}
