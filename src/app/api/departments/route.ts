@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
+  await ensureCloudHydrated({ force: true, loadAudit: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
+  await ensureCloudHydrated({ force: true, loadAudit: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 

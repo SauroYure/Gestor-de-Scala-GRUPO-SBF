@@ -1,4 +1,5 @@
 import { getPrismaClient, disablePrismaClient } from './prisma';
+import { isCloudSyncEnabled } from './cloudStorage';
 import {
   DepartmentInfo,
   EmployeeInfo,
@@ -31,6 +32,15 @@ const DB_CHECK_INTERVAL_MS = 300000; // revalida a cada 5 min
  * Se falhar, desconecta o cliente para não manter sockets abertos em Serverless Functions.
  */
 async function isDbAvailable(): Promise<boolean> {
+  // Quando a persistência centralizada na nuvem (sbf_app_state via Vercel Postgres/Neon ou Vercel KV/Upstash)
+  // está ativa, ela é a fonte única de verdade para todas as entidades (incluindo displayOrder, workSector,
+  // leaderName, feedbacks e turnos customizados), evitando split-brain com tabelas Prisma parciais.
+  if (isCloudSyncEnabled()) {
+    dbAvailableCache = false;
+    lastDbCheck = Date.now();
+    return false;
+  }
+
   const prisma = getPrismaClient();
   if (!prisma) {
     dbAvailableCache = false;

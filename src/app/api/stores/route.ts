@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
+  await ensureCloudHydrated({ force: true, loadAudit: true });
   const auth = requireSuperAdmin(request);
   if (auth.response) return auth.response;
 

@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
     const year = parseInt(body.year || String(now.getFullYear()), 10);
     const month = parseInt(body.month || String(now.getMonth() + 1), 10);
     const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-    await ensureCloudHydrated({ targetMonth: monthKey, force: true });
+    await ensureCloudHydrated({ targetMonth: monthKey, force: true, loadAudit: true });
     const storeId = resolveAuthorizedStoreId(auth.user, body.storeId);
     const departmentId = body.departmentId || undefined;
 

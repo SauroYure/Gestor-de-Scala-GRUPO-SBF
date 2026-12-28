@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
  * Nunca permite promover outro e-mail para SUPER_ADMIN.
  */
 export async function PUT(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
+  await ensureCloudHydrated({ force: true, loadAudit: true });
   const auth = requireSuperAdmin(request);
   if (auth.response) return auth.response;
 

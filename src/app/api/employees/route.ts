@@ -32,7 +32,6 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -61,6 +60,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const now = new Date();
+    const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
+    const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
+    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+    const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
+    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
+    const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+
+    // Hidratar core + os 2 meses alvo + logs ANTES de gravar (nunca depois, para não sobrescrever em memória!)
+    await ensureCloudHydrated({
+      force: true,
+      targetMonths: [monthKey, nextMonthKey],
+      loadAudit: true
+    });
+
     const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId ? String(storeId) : undefined);
     const pref1 = preferredWeekdayOff !== undefined && preferredWeekdayOff !== null ? parseInt(String(preferredWeekdayOff), 10) : 0;
     const rawPref2 =
@@ -87,13 +101,7 @@ export async function POST(request: NextRequest) {
       secondPreferredWeekdayOff: pref2
     });
 
-    // Gerar automaticamente a escala 5x2 do mês atual para o novo colaborador
-    const now = new Date();
-    const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
-    const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
-    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
-    await ensureCloudHydrated({ targetMonth: monthKey, force: true });
-
+    // Gerar automaticamente a escala 5x2 do mês atual e do mês seguinte para o novo colaborador
     const employeeShifts = generateCLTSchedule({
       year: targetYear,
       month: targetMonth,
@@ -102,9 +110,6 @@ export async function POST(request: NextRequest) {
     });
     await saveBatchShifts(employeeShifts);
 
-    const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
-    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
-    const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
     const nextMonthShifts = generateCLTSchedule({
       year: nextYear,
       month: nextMonth,
@@ -123,7 +128,11 @@ export async function POST(request: NextRequest) {
       summary: `Cadastrou colaborador "${employee.name}" (${employee.matricula}) • ${employee.role || 'Sem cargo'}${employee.workSector ? ` • ${employee.workSector}` : ''} • ${employee.entryTime}–${employee.exitTime}`
     });
 
-    await syncCloudAfterWrite({ syncCore: true, shiftMonths: [monthKey, nextMonthKey], syncAudit: true });
+    const cloudSaved = await syncCloudAfterWrite({
+      syncCore: true,
+      shiftMonths: [monthKey, nextMonthKey],
+      syncAudit: true
+    });
 
     return NextResponse.json({
       success: true,
@@ -132,6 +141,7 @@ export async function POST(request: NextRequest) {
       nextMonthShifts,
       nextYear,
       nextMonth,
+      cloudSaved,
       auditLog
     });
   } catch (error) {
@@ -141,7 +151,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
+  await ensureCloudHydrated({ force: true, loadAudit: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -190,7 +200,6 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  await ensureCloudHydrated({ force: true });
   const auth = requireSession(request);
   if (auth.response) return auth.response;
 
@@ -220,6 +229,22 @@ export async function PUT(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const shouldApplyToSchedule = applyToSchedule !== false;
+    const now = new Date();
+    const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
+    const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
+    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+    const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
+    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
+    const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+
+    // Hidratar core + meses alvo + logs ANTES de alterar o colaborador (evita sobrescrever a edição em memória!)
+    await ensureCloudHydrated({
+      force: true,
+      targetMonths: shouldApplyToSchedule ? [monthKey, nextMonthKey] : [],
+      loadAudit: true
+    });
 
     const allEmpsForCheck = await getEmployees();
     const existingEmp = allEmpsForCheck.find((e) => e.id === String(id));
@@ -304,17 +329,8 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const shouldApplyToSchedule = applyToSchedule !== false;
-
     let updatedShifts: ShiftEntry[] | undefined = undefined;
     let nextMonthShifts: ShiftEntry[] | undefined = undefined;
-    const now = new Date();
-    const targetYear = year ? parseInt(String(year), 10) : now.getFullYear();
-    const targetMonth = month ? parseInt(String(month), 10) : now.getMonth() + 1;
-    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
-    const nextYear = targetMonth === 12 ? targetYear + 1 : targetYear;
-    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
-    const nextMonthKey = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
 
     const clientLeaves: ShiftEntry[] = Array.isArray(body.existingLeaves)
       ? body.existingLeaves.filter(
@@ -323,7 +339,6 @@ export async function PUT(request: NextRequest) {
       : [];
 
     if (shouldApplyToSchedule) {
-      await ensureCloudHydrated({ targetMonth: monthKey, force: true });
       const existingMonthShifts = await getShiftsForMonth(
         targetYear,
         targetMonth,

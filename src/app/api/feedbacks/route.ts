@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    await ensureCloudHydrated({ force: true, loadFeedbacks: true });
+    await ensureCloudHydrated({ force: true, loadFeedbacks: true, loadAudit: true });
     const body = await request.json();
     const {
       storeId,
@@ -178,7 +178,7 @@ export async function PUT(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    await ensureCloudHydrated({ force: true, loadFeedbacks: true });
+    await ensureCloudHydrated({ force: true, loadFeedbacks: true, loadAudit: true });
     const body = await request.json();
     const { id, employeeSignature, managerSignature, fallbackFeedback } = body;
 
@@ -265,7 +265,7 @@ export async function DELETE(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    await ensureCloudHydrated({ force: true, loadFeedbacks: true });
+    await ensureCloudHydrated({ force: true, loadFeedbacks: true, loadAudit: true });
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const storeIdParam = searchParams.get('storeId') || undefined;

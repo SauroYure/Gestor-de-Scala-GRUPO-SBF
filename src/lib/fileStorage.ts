@@ -216,7 +216,9 @@ export function writeDatabase(data: DatabaseSchema): void {
  */
 export async function ensureCloudHydrated(options?: {
   targetMonth?: string;
+  targetMonths?: string[];
   force?: boolean;
+  skipCore?: boolean;
   loadAllMonths?: boolean;
   loadAudit?: boolean;
   loadFeedbacks?: boolean;

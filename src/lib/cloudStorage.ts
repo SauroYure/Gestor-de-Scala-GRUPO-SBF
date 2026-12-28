@@ -4,13 +4,14 @@ import { ShiftEntry } from './types';
 
 const CORE_HYDRATE_TTL_MS = 2500;
 const UNAVAILABLE_BACKOFF_MS = 60000;
-const FETCH_TIMEOUT_MS = 4500;
+const FETCH_TIMEOUT_MS = 8000;
 
 let lastCoreHydrateAt = 0;
 let cloudUnavailableUntil = 0;
 let lastCloudError: string | null = null;
 let pgTableEnsured = false;
 const loadedMonthsAt = new Map<string, number>();
+const knownCloudMonths = new Set<string>();
 
 type StorageBackend = 'vercel-kv' | 'vercel-postgres' | 'none';
 
@@ -242,7 +243,13 @@ export async function persistDatabaseToCloud(
 
   try {
     const byMonth = groupShiftsByMonth(db.shifts || []);
-    const allMonthKeys = Array.from(byMonth.keys()).sort();
+    for (const mk of byMonth.keys()) knownCloudMonths.add(mk);
+    if (Array.isArray(shiftMonths)) {
+      for (const mk of shiftMonths) {
+        if (mk) knownCloudMonths.add(mk);
+      }
+    }
+    const allMonthKeys = Array.from(knownCloudMonths).sort();
 
     let ok = true;
 
@@ -306,7 +313,9 @@ export async function hydrateDatabaseFromCloud(
   applyMergedDb: (next: DatabaseSchema) => void,
   options: {
     targetMonth?: string;
+    targetMonths?: string[];
     force?: boolean;
+    skipCore?: boolean;
     loadAllMonths?: boolean;
     loadAudit?: boolean;
     loadFeedbacks?: boolean;
@@ -317,18 +326,34 @@ export async function hydrateDatabaseFromCloud(
 
   const {
     targetMonth,
+    targetMonths,
     force = false,
+    skipCore = false,
     loadAllMonths = false,
     loadAudit = false,
     loadFeedbacks = false
   } = options;
   const now = Date.now();
-  const needCore = force || loadAllMonths || now - lastCoreHydrateAt > CORE_HYDRATE_TTL_MS;
-  const needMonth =
-    Boolean(targetMonth) &&
-    (force || now - (loadedMonthsAt.get(targetMonth!) || 0) > CORE_HYDRATE_TTL_MS);
+  const requestedMonths = new Set<string>();
+  if (targetMonth) requestedMonths.add(targetMonth);
+  if (Array.isArray(targetMonths)) {
+    for (const m of targetMonths) {
+      if (m) requestedMonths.add(m);
+    }
+  }
+  const needCore =
+    !skipCore && (force || loadAllMonths || now - lastCoreHydrateAt > CORE_HYDRATE_TTL_MS);
+  const monthsNeedingFetch = Array.from(requestedMonths).filter(
+    (ym) => force || now - (loadedMonthsAt.get(ym) || 0) > CORE_HYDRATE_TTL_MS
+  );
 
-  if (!needCore && !needMonth && !loadAllMonths && !loadAudit && !loadFeedbacks) {
+  if (
+    !needCore &&
+    monthsNeedingFetch.length === 0 &&
+    !loadAllMonths &&
+    !loadAudit &&
+    !loadFeedbacks
+  ) {
     return true;
   }
 
@@ -370,6 +395,9 @@ export async function hydrateDatabaseFromCloud(
       }
       if (Array.isArray(parsedCore.months)) {
         cloudMonthsList = parsedCore.months;
+        for (const mk of cloudMonthsList) {
+          if (mk) knownCloudMonths.add(mk);
+        }
       }
       if (parsedCore.lastUpdated) {
         nextDb.lastUpdated = parsedCore.lastUpdated;
@@ -378,8 +406,7 @@ export async function hydrateDatabaseFromCloud(
       updated = true;
     }
 
-    const monthsToLoad = new Set<string>();
-    if (needMonth && targetMonth) monthsToLoad.add(targetMonth);
+    const monthsToLoad = new Set<string>(monthsNeedingFetch);
     if (loadAllMonths) {
       for (const mk of cloudMonthsList) {
         if (mk) monthsToLoad.add(mk);

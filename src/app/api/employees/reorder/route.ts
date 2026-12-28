@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    await ensureCloudHydrated({ force: true });
+    await ensureCloudHydrated({ force: true, loadAudit: true });
     const body = await request.json();
     const { storeId, orderedIds } = body;
 

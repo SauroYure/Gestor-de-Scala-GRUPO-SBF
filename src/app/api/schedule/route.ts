@@ -135,10 +135,7 @@ export async function POST(request: NextRequest) {
     }
 
     const shiftMonths = Array.from(new Set(datesToUpdate.map((d) => d.slice(0, 7))));
-    await ensureCloudHydrated({ targetMonth: shiftMonths[0], force: true });
-    for (let i = 1; i < shiftMonths.length; i++) {
-      await ensureCloudHydrated({ targetMonth: shiftMonths[i] });
-    }
+    await ensureCloudHydrated({ targetMonths: shiftMonths, force: true, loadAudit: true });
 
     const authorizedStoreId = resolveAuthorizedStoreId(auth.user, storeId);
 
