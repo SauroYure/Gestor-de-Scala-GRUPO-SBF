@@ -11,18 +11,22 @@ import {
   CheckCircle2,
   MapPin,
   Users,
-  Layers,
   ArrowRight,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from 'lucide-react';
+
+const MASTER_ADMIN_EMAIL = 'sauro@gruposbf.com.br';
 
 interface StoreSelectorModalProps {
   isOpen: boolean;
   onClose: () => void;
   stores: StoreInfo[];
   selectedStoreId: string;
+  currentUserEmail?: string;
   onSelectStore: (storeId: string) => void;
   onStoreCreated: (store?: StoreInfo, departments?: DepartmentInfo[]) => Promise<void> | void;
+  onStoreDeleted?: (deletedStoreId: string) => Promise<void> | void;
 }
 
 const BRANDS = ['Centauro', 'Nike', 'Adidas', 'Fisia', 'Grupo SBF'] as const;
@@ -32,8 +36,10 @@ export default function StoreSelectorModal({
   onClose,
   stores,
   selectedStoreId,
+  currentUserEmail,
   onSelectStore,
-  onStoreCreated
+  onStoreCreated,
+  onStoreDeleted
 }: StoreSelectorModalProps) {
   const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
   const [code, setCode] = useState('');
@@ -43,10 +49,45 @@ export default function StoreSelectorModal({
   const [accessEmail, setAccessEmail] = useState('');
   const [accessPassword, setAccessPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingStoreId, setDeletingStoreId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const canDeleteStores =
+    Boolean(currentUserEmail) &&
+    currentUserEmail!.trim().toLowerCase() === MASTER_ADMIN_EMAIL;
+
   if (!isOpen) return null;
+
+  const handleConfirmDeleteStore = async (store: StoreInfo) => {
+    if (!canDeleteStores) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setDeletingStoreId(store.id);
+
+    try {
+      const res = await authFetch(`/api/stores?id=${encodeURIComponent(store.id)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data.auditLog) appendLocalAuditLog(data.auditLog);
+        setConfirmDeleteId(null);
+        setSuccessMsg(`Loja "${store.name}" (${store.code}) excluída permanentemente.`);
+        if (onStoreDeleted) {
+          await onStoreDeleted(store.id);
+        }
+      } else {
+        setErrorMsg(data.error || 'Não foi possível excluir a loja.');
+      }
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('Erro de conexão ao excluir a loja.');
+    } finally {
+      setDeletingStoreId(null);
+    }
+  };
 
   const handleCreateStore = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -183,73 +224,134 @@ export default function StoreSelectorModal({
               const isNike = s.brand === 'Nike';
               const isAdidas = s.brand === 'Adidas';
               const isCentauro = s.brand === 'Centauro';
+              const isConfirming = confirmDeleteId === s.id;
+              const isDeletingThis = deletingStoreId === s.id;
 
               return (
                 <div
                   key={s.id}
-                  onClick={() => {
-                    onSelectStore(s.id);
-                    onClose();
-                  }}
-                  className={`p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-center justify-between group ${
-                    isSelected
+                  className={`rounded-xl border transition-all duration-150 overflow-hidden ${
+                    isConfirming
+                      ? 'bg-[#E31B23]/10 border-[#E31B23]'
+                      : isSelected
                       ? 'bg-[#E31B23]/10 border-[#E31B23]'
                       : 'bg-[#11161D] border-[#252B35] hover:border-[#252B35]/90 hover:bg-[#161D27]'
                   }`}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-[#F5F7FA]">
-                        {s.name}
-                      </span>
-                      <span
-                        className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded border ${
-                          isNike
-                            ? 'bg-[#FF5500]/15 text-[#FF7700] border-[#FF5500]/30'
-                            : isAdidas
-                            ? 'bg-[#1683FF]/15 text-[#60A5FA] border-[#1683FF]/35'
-                            : isCentauro
-                            ? 'bg-[#E31B23]/15 text-[#E31B23] border-[#E31B23]/30'
-                            : 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/30'
-                        }`}
-                      >
-                        {s.brand}
-                      </span>
+                  <div
+                    onClick={() => {
+                      if (isConfirming || isDeletingThis) return;
+                      onSelectStore(s.id);
+                      onClose();
+                    }}
+                    className="p-4 cursor-pointer flex items-center justify-between gap-3 group"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-[#F5F7FA] truncate">
+                          {s.name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded border ${
+                            isNike
+                              ? 'bg-[#FF5500]/15 text-[#FF7700] border-[#FF5500]/30'
+                              : isAdidas
+                              ? 'bg-[#1683FF]/15 text-[#60A5FA] border-[#1683FF]/35'
+                              : isCentauro
+                              ? 'bg-[#E31B23]/15 text-[#E31B23] border-[#E31B23]/30'
+                              : 'bg-[#00C781]/15 text-[#00C781] border-[#00C781]/30'
+                          }`}
+                        >
+                          {s.brand}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-4 flex-wrap text-xs text-[#9CA3AF]">
+                        <span className="font-mono text-[11px] text-[#E31B23] font-medium">
+                          {s.code}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                          {s.city}
+                        </span>
+                        {s.employeesCount !== undefined && (
+                          <span className="flex items-center gap-1 font-mono">
+                            <Users className="w-3.5 h-3.5 text-[#00C781]" />
+                            {s.employeesCount} {s.employeesCount === 1 ? 'colaborador' : 'colaboradores'}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-4 text-xs text-[#9CA3AF]">
-                      <span className="font-mono text-[11px] text-[#E31B23] font-medium">
-                        {s.code}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-[#9CA3AF]" />
-                        {s.city}
-                      </span>
-                      {s.employeesCount !== undefined && (
-                        <span className="flex items-center gap-1 font-mono">
-                          <Users className="w-3.5 h-3.5 text-[#00C781]" />
-                          {s.employeesCount} {s.employeesCount === 1 ? 'colaborador' : 'colaboradores'}
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      {isSelected ? (
+                        <span className="flex items-center gap-1.5 text-xs font-medium text-[#00C781] bg-[#00C781]/10 px-2.5 py-1 rounded-lg border border-[#00C781]/30">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Ativa
                         </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="opacity-0 group-hover:opacity-100 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[#E31B23] hover:bg-[#B91C1C] transition duration-150 flex items-center gap-1"
+                        >
+                          Selecionar
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
+
+                      {canDeleteStores && stores.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(deletingStoreId)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setErrorMsg(null);
+                            setSuccessMsg(null);
+                            setConfirmDeleteId(isConfirming ? null : s.id);
+                          }}
+                          className={`p-2 rounded-lg border transition ${
+                            isConfirming
+                              ? 'bg-[#E31B23] text-white border-[#E31B23]'
+                              : 'bg-[#0D1117] text-[#9CA3AF] border-[#252B35] hover:text-[#FF5252] hover:border-[#E31B23]/60 hover:bg-[#E31B23]/10'
+                          }`}
+                          title={`Excluir loja ${s.code} (Exclusivo Sauro@gruposbf.com.br)`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {isSelected ? (
-                      <span className="flex items-center gap-1.5 text-xs font-medium text-[#00C781] bg-[#00C781]/10 px-2.5 py-1 rounded-lg border border-[#00C781]/30">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Ativa
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="opacity-0 group-hover:opacity-100 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[#E31B23] hover:bg-[#B91C1C] transition duration-150 flex items-center gap-1"
-                      >
-                        Selecionar
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
+                  {/* CONFIRMAÇÃO SEGURA DE EXCLUSÃO (EXCLUSIVO Sauro@gruposbf.com.br) */}
+                  {canDeleteStores && isConfirming && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="px-4 py-3 bg-[#1A0D10] border-t border-[#E31B23]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="text-xs text-[#FCA5A5]">
+                        Excluir definitivamente <strong className="text-white">{s.name} ({s.code})</strong> e todos os seus times, colaboradores, escalas e acesso?
+                      </div>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#D1D5DB] bg-[#11161D] border border-[#252B35] hover:text-white transition"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={() => handleConfirmDeleteStore(s)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#E31B23] hover:bg-[#B91C1C] transition disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {isDeletingThis ? 'Excluindo...' : 'Confirmar Exclusão'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

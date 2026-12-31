@@ -5,6 +5,7 @@ const EMP_STORAGE_PREFIX = 'sbf_saved_emps_v1:';
 const DELETED_EMP_PREFIX = 'sbf_deleted_emps_v1:';
 const DEPT_STORAGE_PREFIX = 'sbf_saved_depts_v1:';
 const STORE_STORAGE_KEY = 'sbf_saved_stores_v1';
+const DELETED_STORE_KEY = 'sbf_deleted_stores_v1';
 const VIEW_STATE_PREFIX = 'sbf_view_state_v1:';
 const AUDIT_LOG_KEY = 'sbf_audit_logs_v1';
 const EMP_ORDER_PREFIX = 'sbf_emp_order_v1:';
@@ -387,14 +388,41 @@ function readStoreOverrideMap(): Record<string, StoreInfo> {
   }
 }
 
+function readDeletedStoreIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DELETED_STORE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function saveLocalStoreOverride(store: StoreInfo): void {
   if (typeof window === 'undefined' || !store?.id) return;
   const map = readStoreOverrideMap();
   map[store.id] = store;
   try {
     window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(map));
+    const deleted = readDeletedStoreIds().filter((id) => id !== store.id);
+    window.localStorage.setItem(DELETED_STORE_KEY, JSON.stringify(deleted));
   } catch {
     // ignora quota
+  }
+}
+
+export function markLocalStoreDeleted(storeId: string): void {
+  if (typeof window === 'undefined' || !storeId) return;
+  const map = readStoreOverrideMap();
+  delete map[storeId];
+  try {
+    window.localStorage.setItem(STORE_STORAGE_KEY, JSON.stringify(map));
+    const deleted = Array.from(new Set([...readDeletedStoreIds(), storeId]));
+    window.localStorage.setItem(DELETED_STORE_KEY, JSON.stringify(deleted));
+  } catch {
+    // ignora
   }
 }
 
@@ -427,11 +455,14 @@ export function mergeStoresWithLocalOverrides(
   serverEmployeeIdsByStore?: Record<string, string[]>
 ): StoreInfo[] {
   const overrides = readStoreOverrideMap();
+  const deletedSet = new Set(readDeletedStoreIds());
   const byId = new Map<string, StoreInfo>();
   for (const s of serverStores) {
+    if (deletedSet.has(s.id)) continue;
     byId.set(s.id, { ...s });
   }
   for (const ov of Object.values(overrides)) {
+    if (deletedSet.has(ov.id)) continue;
     const existing = byId.get(ov.id);
     byId.set(ov.id, existing ? { ...existing, ...ov } : { ...ov });
   }

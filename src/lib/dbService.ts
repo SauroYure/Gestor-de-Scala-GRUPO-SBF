@@ -20,7 +20,9 @@ import {
   getPersistedShifts,
   savePersistedShifts,
   getPersistedFeedbacks,
-  savePersistedFeedbacks
+  savePersistedFeedbacks,
+  getPersistedUsers,
+  savePersistedUsers
 } from './fileStorage';
 
 let dbAvailableCache: boolean | null = null;
@@ -218,6 +220,68 @@ export async function createStore(data: {
   savePersistedDepartments(depts);
 
   return newStore;
+}
+
+export async function deleteStore(id: string): Promise<{
+  deleted: boolean;
+  removedStore?: StoreInfo;
+  removedDepartmentsCount: number;
+  removedEmployeesCount: number;
+}> {
+  const stores = getPersistedStores();
+  const target = stores.find((s) => s.id === id);
+  if (!target) {
+    return { deleted: false, removedDepartmentsCount: 0, removedEmployeesCount: 0 };
+  }
+
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
+    try {
+      await (prisma as any).store.delete({ where: { id } });
+    } catch (e) {
+      console.warn('Erro ao excluir loja no Prisma, removendo do armazenamento persistido:', e);
+    }
+  }
+
+  const nextStores = stores.filter((s) => s.id !== id);
+  savePersistedStores(nextStores);
+
+  const allDepts = getPersistedDepartments();
+  const nextDepts = allDepts.filter((d) => d.storeId !== id);
+  const removedDepartmentsCount = allDepts.length - nextDepts.length;
+  savePersistedDepartments(nextDepts);
+
+  const allEmps = getPersistedEmployees();
+  const removedEmpIds = new Set(allEmps.filter((e) => e.storeId === id).map((e) => e.id));
+  const nextEmps = allEmps.filter((e) => e.storeId !== id);
+  savePersistedEmployees(nextEmps);
+
+  if (removedEmpIds.size > 0) {
+    const nextShifts = getPersistedShifts().filter((s) => !removedEmpIds.has(s.employeeId));
+    savePersistedShifts(nextShifts);
+  }
+
+  const allFeedbacks = getPersistedFeedbacks();
+  const nextFeedbacks = allFeedbacks.filter((f) => f.storeId !== id);
+  if (nextFeedbacks.length !== allFeedbacks.length) {
+    savePersistedFeedbacks(nextFeedbacks);
+  }
+
+  // Remove somente acessos de loja vinculados a esta unidade (nunca remove SUPER_ADMIN)
+  const allUsers = getPersistedUsers();
+  const nextUsers = allUsers.filter(
+    (u) => !(u.role === 'STORE_USER' && u.storeId === id)
+  );
+  if (nextUsers.length !== allUsers.length) {
+    savePersistedUsers(nextUsers);
+  }
+
+  return {
+    deleted: true,
+    removedStore: target,
+    removedDepartmentsCount,
+    removedEmployeesCount: removedEmpIds.size
+  };
 }
 
 // --- GERENCIAMENTO DE DEPARTAMENTOS / SETORES ---

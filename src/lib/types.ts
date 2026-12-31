@@ -68,6 +68,7 @@ export type AuditActionType =
   | 'DEPARTMENT_CREATE'
   | 'DEPARTMENT_UPDATE'
   | 'STORE_CREATE'
+  | 'STORE_DELETE'
   | 'USER_UPDATE'
   | 'FEEDBACK_CREATE'
   | 'FEEDBACK_UPDATE'

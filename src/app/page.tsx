@@ -39,6 +39,7 @@ import {
   saveLocalDepartmentsBatch,
   mergeDepartmentsWithLocalOverrides,
   saveLocalStoreOverride,
+  markLocalStoreDeleted,
   mergeStoresWithLocalOverrides,
   saveLocalViewState,
   loadLocalViewState,
@@ -357,10 +358,10 @@ export default function HomePage() {
         const resolvedEmps = data.cloudPersistent
           ? serverEmps
           : mergeEmployeesWithLocalOverrides(
-              selectedStoreId,
-              serverAllEmps,
-              selectedDeptId || undefined
-            );
+            selectedStoreId,
+            serverAllEmps,
+            selectedDeptId || undefined
+          );
         const serverShifts: ShiftEntry[] = data.shifts || [];
         const allowedEmpIds = new Set(resolvedEmps.map((e) => e.id));
         const resolvedShifts = data.cloudPersistent
@@ -570,17 +571,17 @@ export default function HomePage() {
           Array.isArray(data.updatedShifts) && data.updatedShifts.length > 0
             ? data.updatedShifts
             : [
-                data.shift || {
-                  employeeId,
-                  date,
-                  status: newStatus,
-                  notes: notes || null,
-                  entryTime: customHours?.entryTime ?? null,
-                  breakTime: customHours?.breakTime ?? null,
-                  exitTime: customHours?.exitTime ?? null,
-                  workSector: customHours?.workSector ?? null
-                }
-              ];
+              data.shift || {
+                employeeId,
+                date,
+                status: newStatus,
+                notes: notes || null,
+                entryTime: customHours?.entryTime ?? null,
+                breakTime: customHours?.breakTime ?? null,
+                exitTime: customHours?.exitTime ?? null,
+                workSector: customHours?.workSector ?? null
+              }
+            ];
 
         // Persistir todos os dias salvos no armazenamento local (agrupados por mês/ano)
         if (selectedStoreId) {
@@ -1389,11 +1390,10 @@ export default function HomePage() {
                   return next;
                 });
               }}
-              className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition ${
-                groupByShiftPeriod
+              className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition ${groupByShiftPeriod
                   ? 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]'
                   : 'text-[#9CA3AF] hover:text-[#F5F7FA] bg-[#11161D] hover:bg-[#151C26] border-[#252B35]'
-              }`}
+                }`}
               title="Separar e ordenar a tabela por Turno Manhã (Abertura) e Turno Fechamento"
             >
               <ArrowUpDown className="w-3.5 h-3.5" />
@@ -1442,10 +1442,10 @@ export default function HomePage() {
               onClick={() => setIsDailyPdfModalOpen(true)}
               disabled={isLoading || employees.length === 0}
               className="flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-[#38BDF8] bg-[#38BDF8]/10 hover:bg-[#38BDF8]/20 border border-[#38BDF8]/40 hover:border-[#38BDF8] rounded-xl transition shadow-sm group disabled:opacity-50"
-              title="Gerar PDF ou imprimir a escala de um único dia filtrada por time/setor"
+              title="Gerar PDF da Semana (Segunda a Domingo) ou da Escala Diária filtrada por time/setor"
             >
               <CalendarDays className="w-3.5 h-3.5 text-[#38BDF8] group-hover:scale-110 transition-transform" />
-              <span>PDF do Dia (Setor)</span>
+              <span>PDF Semana / Dia</span>
             </button>
 
             <button
@@ -1792,6 +1792,7 @@ export default function HomePage() {
           onClose={() => setIsStoreModalOpen(false)}
           stores={stores}
           selectedStoreId={selectedStoreId}
+          currentUserEmail={currentUser.email}
           onSelectStore={(storeId) => {
             setSelectedStoreId(storeId);
             setSelectedDeptId('');
@@ -1805,6 +1806,16 @@ export default function HomePage() {
               if (Array.isArray(createdDepts) && createdDepts.length > 0) {
                 saveLocalDepartmentsBatch(createdStore.id, createdDepts);
               }
+            }
+            await loadStores();
+          }}
+          onStoreDeleted={async (deletedStoreId) => {
+            markLocalStoreDeleted(deletedStoreId);
+            const remaining = stores.filter((s) => s.id !== deletedStoreId);
+            setStores(remaining);
+            if (selectedStoreId === deletedStoreId && remaining.length > 0) {
+              setSelectedStoreId(remaining[0].id);
+              setSelectedDeptId('');
             }
             await loadStores();
           }}
