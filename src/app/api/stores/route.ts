@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getStores, createStore, deleteStore, getDepartments, getEmployees } from '@/lib/dbService';
+import { getStores, createStore, updateStore, deleteStore, getDepartments, getEmployees } from '@/lib/dbService';
 import { ensureStoreUserAccount, requireSession, requireSuperAdmin, SUPER_ADMIN_EMAIL } from '@/lib/auth';
 import { ensureCloudHydrated, syncCloudAfterWrite, getCloudSyncStatus, appendAuditLog, isCloudSyncEnabled } from '@/lib/fileStorage';
 
@@ -112,6 +112,84 @@ export async function POST(request: NextRequest) {
     console.error('Erro na rota POST /api/stores:', error);
     return NextResponse.json(
       { error: 'Erro ao cadastrar nova filial' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PUT /api/stores
+ * Edita informações de uma loja/filial (código, nome, bandeira, cidade) — exclusivo SUPER_ADMIN.
+ */
+export async function PUT(request: NextRequest) {
+  const auth = requireSuperAdmin(request);
+  if (auth.response) return auth.response;
+
+  try {
+    await ensureCloudHydrated({ force: true, loadAudit: true, loadFeedbacks: true });
+    const body = await request.json();
+    const { id, code, name, brand, city } = body;
+
+    if (!id || !code || !name) {
+      return NextResponse.json(
+        { error: 'ID, Código e Nome da loja são obrigatórios.' },
+        { status: 400 }
+      );
+    }
+
+    const cleanCode = String(code).trim().toUpperCase();
+    const cleanName = String(name).trim();
+    const existingStores = await getStores();
+    const duplicate = existingStores.find(
+      (s) => s.id !== String(id) && s.code.toUpperCase() === cleanCode
+    );
+    if (duplicate) {
+      return NextResponse.json(
+        { error: `Já existe outra filial cadastrada com o código "${cleanCode}".` },
+        { status: 409 }
+      );
+    }
+
+    const updated = await updateStore(String(id), {
+      code: cleanCode,
+      name: cleanName,
+      brand: brand || undefined,
+      city: city !== undefined ? String(city).trim() : undefined
+    });
+
+    if (!updated) {
+      return NextResponse.json({ error: 'Loja não encontrada.' }, { status: 404 });
+    }
+
+    const auditLog = appendAuditLog({
+      actorEmail: auth.user.email,
+      actorName: auth.user.name,
+      actorRole: auth.user.role,
+      storeId: updated.id,
+      storeCode: updated.code,
+      storeName: updated.name,
+      action: 'STORE_UPDATE',
+      entityName: `${updated.code} — ${updated.name}`,
+      summary: `Editou informações da loja "${updated.name}" (${updated.code} • ${updated.brand} • ${updated.city})`
+    });
+
+    const cloudSaved = await syncCloudAfterWrite({
+      syncCore: true,
+      syncAudit: true,
+      syncFeedbacks: true
+    });
+    if (isCloudSyncEnabled() && !cloudSaved) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar a atualização da loja no banco de dados. Tente novamente.' },
+        { status: 503 }
+      );
+    }
+
+    return NextResponse.json({ success: true, store: updated, cloudSaved, auditLog });
+  } catch (error) {
+    console.error('Erro na rota PUT /api/stores:', error);
+    return NextResponse.json(
+      { error: 'Erro ao atualizar informações da loja.' },
       { status: 500 }
     );
   }

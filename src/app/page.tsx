@@ -1809,6 +1809,21 @@ export default function HomePage() {
             }
             await loadStores();
           }}
+          onStoreUpdated={async (updatedStore) => {
+            saveLocalStoreOverride(updatedStore);
+            setStores((prev) =>
+              prev.map((st) => (st.id === updatedStore.id ? { ...st, ...updatedStore } : st))
+            );
+            if (updatedStore.id === selectedStoreId) {
+              setAllStoreEmployees((prev) =>
+                prev.map((e) => (e.storeId === updatedStore.id ? { ...e, storeName: updatedStore.name } : e))
+              );
+              setEmployees((prev) =>
+                prev.map((e) => (e.storeId === updatedStore.id ? { ...e, storeName: updatedStore.name } : e))
+              );
+            }
+            await loadStores();
+          }}
           onStoreDeleted={async (deletedStoreId) => {
             markLocalStoreDeleted(deletedStoreId);
             const remaining = stores.filter((s) => s.id !== deletedStoreId);

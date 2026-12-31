@@ -222,6 +222,101 @@ export async function createStore(data: {
   return newStore;
 }
 
+export async function updateStore(
+  id: string,
+  data: {
+    code?: string;
+    name?: string;
+    brand?: 'Centauro' | 'Nike' | 'Adidas' | 'Fisia' | 'Grupo SBF';
+    city?: string;
+  }
+): Promise<StoreInfo | null> {
+  const stores = getPersistedStores();
+  const idx = stores.findIndex((s) => s.id === id);
+  if (idx === -1) return null;
+
+  const current = stores[idx];
+  const updated: StoreInfo = {
+    ...current,
+    code: data.code !== undefined && data.code.trim() ? data.code.trim().toUpperCase() : current.code,
+    name: data.name !== undefined && data.name.trim() ? data.name.trim() : current.name,
+    brand: data.brand || current.brand,
+    city: data.city !== undefined && data.city.trim() ? data.city.trim() : current.city
+  };
+
+  const prisma = getPrismaClient();
+  if (prisma && (await isDbAvailable())) {
+    try {
+      await (prisma as any).store.update({
+        where: { id },
+        data: {
+          code: updated.code,
+          name: updated.name,
+          brand: updated.brand,
+          city: updated.city
+        }
+      });
+    } catch (e) {
+      console.warn('Erro ao atualizar loja no Prisma, salvando no armazenamento persistido:', e);
+    }
+  }
+
+  stores[idx] = updated;
+  savePersistedStores(stores);
+
+  // Sincronizar storeName nos colaboradores da loja
+  const emps = getPersistedEmployees();
+  let empsChanged = false;
+  for (let i = 0; i < emps.length; i++) {
+    if (emps[i].storeId === id && emps[i].storeName !== updated.name) {
+      emps[i] = { ...emps[i], storeName: updated.name };
+      empsChanged = true;
+    }
+  }
+  if (empsChanged) savePersistedEmployees(emps);
+
+  // Sincronizar storeCode e storeName nas contas de acesso vinculadas a esta loja
+  const users = getPersistedUsers();
+  let usersChanged = false;
+  for (let i = 0; i < users.length; i++) {
+    if (users[i].role === 'STORE_USER' && users[i].storeId === id) {
+      if (users[i].storeCode !== updated.code || users[i].storeName !== updated.name) {
+        users[i] = {
+          ...users[i],
+          storeCode: updated.code,
+          storeName: updated.name
+        };
+        usersChanged = true;
+      }
+    }
+  }
+  if (usersChanged) savePersistedUsers(users);
+
+  // Sincronizar storeCode e storeName nos feedbacks da loja
+  const feedbacks = getPersistedFeedbacks();
+  let fbChanged = false;
+  for (let i = 0; i < feedbacks.length; i++) {
+    if (feedbacks[i].storeId === id) {
+      if (feedbacks[i].storeCode !== updated.code || feedbacks[i].storeName !== updated.name) {
+        feedbacks[i] = {
+          ...feedbacks[i],
+          storeCode: updated.code,
+          storeName: updated.name
+        };
+        fbChanged = true;
+      }
+    }
+  }
+  if (fbChanged) savePersistedFeedbacks(feedbacks);
+
+  const depts = getPersistedDepartments();
+  return {
+    ...updated,
+    departmentsCount: depts.filter((d) => d.storeId === id).length,
+    employeesCount: emps.filter((e) => e.storeId === id).length
+  };
+}
+
 export async function deleteStore(id: string): Promise<{
   deleted: boolean;
   removedStore?: StoreInfo;

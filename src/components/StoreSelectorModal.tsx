@@ -13,7 +13,9 @@ import {
   Users,
   ArrowRight,
   AlertCircle,
-  Trash2
+  Trash2,
+  Pencil,
+  Save
 } from 'lucide-react';
 
 const MASTER_ADMIN_EMAIL = 'sauro@gruposbf.com.br';
@@ -26,6 +28,7 @@ interface StoreSelectorModalProps {
   currentUserEmail?: string;
   onSelectStore: (storeId: string) => void;
   onStoreCreated: (store?: StoreInfo, departments?: DepartmentInfo[]) => Promise<void> | void;
+  onStoreUpdated?: (store: StoreInfo) => Promise<void> | void;
   onStoreDeleted?: (deletedStoreId: string) => Promise<void> | void;
 }
 
@@ -39,6 +42,7 @@ export default function StoreSelectorModal({
   currentUserEmail,
   onSelectStore,
   onStoreCreated,
+  onStoreUpdated,
   onStoreDeleted
 }: StoreSelectorModalProps) {
   const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
@@ -49,19 +53,87 @@ export default function StoreSelectorModal({
   const [accessEmail, setAccessEmail] = useState('');
   const [accessPassword, setAccessPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Edição inline de loja
+  const [editingStoreId, setEditingStoreId] = useState<string | null>(null);
+  const [editCode, setEditCode] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editBrand, setEditBrand] = useState<'Centauro' | 'Nike' | 'Adidas' | 'Fisia' | 'Grupo SBF'>('Centauro');
+  const [editCity, setEditCity] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  // Exclusão de loja
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingStoreId, setDeletingStoreId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const canDeleteStores =
+  const canManageStores =
     Boolean(currentUserEmail) &&
     currentUserEmail!.trim().toLowerCase() === MASTER_ADMIN_EMAIL;
 
   if (!isOpen) return null;
 
+  const handleStartEditStore = (store: StoreInfo) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setConfirmDeleteId(null);
+    if (editingStoreId === store.id) {
+      setEditingStoreId(null);
+      return;
+    }
+    setEditingStoreId(store.id);
+    setEditCode(store.code);
+    setEditName(store.name);
+    setEditBrand(store.brand || 'Centauro');
+    setEditCity(store.city || '');
+  };
+
+  const handleSaveEditStore = async (e: React.FormEvent, storeId: string) => {
+    e.preventDefault();
+    if (!canManageStores) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (!editCode.trim() || !editName.trim()) {
+      setErrorMsg('Preencha o Código e o Nome da loja.');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const res = await authFetch('/api/stores', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: storeId,
+          code: editCode.trim().toUpperCase(),
+          name: editName.trim(),
+          brand: editBrand,
+          city: editCity.trim() || 'São Paulo - SP'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.store) {
+        if (data.auditLog) appendLocalAuditLog(data.auditLog);
+        setEditingStoreId(null);
+        setSuccessMsg(`Informações da loja "${data.store.name}" (${data.store.code}) atualizadas com sucesso!`);
+        if (onStoreUpdated) {
+          await onStoreUpdated(data.store);
+        }
+      } else {
+        setErrorMsg(data.error || 'Não foi possível atualizar as informações da loja.');
+      }
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('Erro de conexão ao salvar alterações da loja.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   const handleConfirmDeleteStore = async (store: StoreInfo) => {
-    if (!canDeleteStores) return;
+    if (!canManageStores) return;
     setErrorMsg(null);
     setSuccessMsg(null);
     setDeletingStoreId(store.id);
@@ -224,6 +296,7 @@ export default function StoreSelectorModal({
               const isNike = s.brand === 'Nike';
               const isAdidas = s.brand === 'Adidas';
               const isCentauro = s.brand === 'Centauro';
+              const isEditingThis = editingStoreId === s.id;
               const isConfirming = confirmDeleteId === s.id;
               const isDeletingThis = deletingStoreId === s.id;
 
@@ -231,7 +304,9 @@ export default function StoreSelectorModal({
                 <div
                   key={s.id}
                   className={`rounded-xl border transition-all duration-150 overflow-hidden ${
-                    isConfirming
+                    isEditingThis
+                      ? 'bg-[#38BDF8]/5 border-[#38BDF8]'
+                      : isConfirming
                       ? 'bg-[#E31B23]/10 border-[#E31B23]'
                       : isSelected
                       ? 'bg-[#E31B23]/10 border-[#E31B23]'
@@ -240,7 +315,7 @@ export default function StoreSelectorModal({
                 >
                   <div
                     onClick={() => {
-                      if (isConfirming || isDeletingThis) return;
+                      if (isEditingThis || isConfirming || isDeletingThis) return;
                       onSelectStore(s.id);
                       onClose();
                     }}
@@ -299,14 +374,34 @@ export default function StoreSelectorModal({
                         </button>
                       )}
 
-                      {canDeleteStores && stores.length > 1 && (
+                      {canManageStores && (
                         <button
                           type="button"
-                          disabled={Boolean(deletingStoreId)}
+                          disabled={Boolean(deletingStoreId) || isSavingEdit}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartEditStore(s);
+                          }}
+                          className={`p-2 rounded-lg border transition ${
+                            isEditingThis
+                              ? 'bg-[#38BDF8] text-[#050608] border-[#38BDF8]'
+                              : 'bg-[#0D1117] text-[#9CA3AF] border-[#252B35] hover:text-[#38BDF8] hover:border-[#38BDF8]/60 hover:bg-[#38BDF8]/10'
+                          }`}
+                          title={`Editar informações da loja ${s.code}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {canManageStores && stores.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(deletingStoreId) || isSavingEdit}
                           onClick={(e) => {
                             e.stopPropagation();
                             setErrorMsg(null);
                             setSuccessMsg(null);
+                            setEditingStoreId(null);
                             setConfirmDeleteId(isConfirming ? null : s.id);
                           }}
                           className={`p-2 rounded-lg border transition ${
@@ -322,8 +417,91 @@ export default function StoreSelectorModal({
                     </div>
                   </div>
 
+                  {/* FORMULÁRIO INLINE DE EDIÇÃO DA LOJA */}
+                  {canManageStores && isEditingThis && (
+                    <form
+                      onClick={(e) => e.stopPropagation()}
+                      onSubmit={(e) => handleSaveEditStore(e, s.id)}
+                      className="px-4 py-3.5 bg-[#0B121B] border-t border-[#38BDF8]/35 space-y-3"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-[#9CA3AF]">
+                            Código da Loja <span className="text-[#E31B23]">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={editCode}
+                            onChange={(e) => setEditCode(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs font-mono uppercase bg-[#11161D] text-[#F5F7FA] border border-[#252B35] rounded-lg focus:outline-none focus:border-[#38BDF8]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-[#9CA3AF]">
+                            Bandeira / Marca
+                          </label>
+                          <select
+                            value={editBrand}
+                            onChange={(e) => setEditBrand(e.target.value as any)}
+                            className="w-full px-3 py-1.5 text-xs bg-[#11161D] text-[#F5F7FA] border border-[#252B35] rounded-lg focus:outline-none focus:border-[#38BDF8]"
+                          >
+                            {BRANDS.map((b) => (
+                              <option key={b} value={b} className="bg-[#11161D]">
+                                {b}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-[#9CA3AF]">
+                            Nome da Loja / Shopping <span className="text-[#E31B23]">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs bg-[#11161D] text-[#F5F7FA] border border-[#252B35] rounded-lg focus:outline-none focus:border-[#38BDF8]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-[#9CA3AF]">
+                            Cidade e Estado (UF)
+                          </label>
+                          <input
+                            type="text"
+                            value={editCity}
+                            onChange={(e) => setEditCity(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs bg-[#11161D] text-[#F5F7FA] border border-[#252B35] rounded-lg focus:outline-none focus:border-[#38BDF8]"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={isSavingEdit}
+                          onClick={() => setEditingStoreId(null)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#9CA3AF] bg-[#11161D] border border-[#252B35] hover:text-white transition"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isSavingEdit}
+                          className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-[#050608] bg-[#38BDF8] hover:bg-[#7DD3FC] transition disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          {isSavingEdit ? 'Salvando...' : 'Salvar Alterações'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
                   {/* CONFIRMAÇÃO SEGURA DE EXCLUSÃO (EXCLUSIVO Sauro@gruposbf.com.br) */}
-                  {canDeleteStores && isConfirming && (
+                  {canManageStores && isConfirming && (
                     <div
                       onClick={(e) => e.stopPropagation()}
                       className="px-4 py-3 bg-[#1A0D10] border-t border-[#E31B23]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
