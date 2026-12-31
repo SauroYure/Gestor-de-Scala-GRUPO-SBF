@@ -40,7 +40,7 @@ export default function RootLayout({
         </div>
         <div
           aria-hidden="true"
-          className="fixed bottom-4 right-4 z-40 pointer-events-none select-none flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[#0D1117]/80 backdrop-blur-md border border-[#D4AF37]/40 shadow-lg opacity-85 no-print"
+          className="fixed top-3 right-4 z-40 pointer-events-none select-none flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[#0D1117]/85 backdrop-blur-md border border-[#D4AF37]/40 shadow-lg opacity-90 no-print"
         >
           <img
             src="/watermark-zephyra.jpg"
