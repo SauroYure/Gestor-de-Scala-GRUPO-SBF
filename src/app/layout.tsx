@@ -56,6 +56,9 @@ export default function RootLayout({
             </div>
           </div>
         </div>
+        <div aria-hidden="true" className="print-watermark-layer">
+          <img src="/watermark-zephyra.jpg" alt="" />
+        </div>
         {/* FIM WATERMARK TEMPORÁRIA */}
 
         {children}

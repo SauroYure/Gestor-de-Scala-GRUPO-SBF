@@ -312,9 +312,27 @@ function printOrSaveFeedbackPdf(
       justify-content: space-between;
       gap: 12px;
     }
+    /* WATERMARK TEMPORÁRIA — ZEPHYRA */
+    .pdf-watermark {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    .pdf-watermark img {
+      width: 390px;
+      height: 390px;
+      object-fit: contain;
+      border-radius: 50%;
+      opacity: 0.085;
+    }
   </style>
 </head>
 <body>
+  <div class="pdf-watermark"><img src="${escapeHtml(typeof window !== 'undefined' ? `${window.location.origin}/watermark-zephyra.jpg` : '/watermark-zephyra.jpg')}" alt="" /></div>
   <div class="doc-header">
     <div>
       <span class="brand-pill">GRUPO SBF</span>
@@ -429,7 +447,10 @@ function printOrSaveFeedbackPdf(
   iframeDoc.write(html);
   iframeDoc.close();
 
-  setTimeout(() => {
+  let printed = false;
+  const triggerPrint = () => {
+    if (printed) return;
+    printed = true;
     try {
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
@@ -441,7 +462,16 @@ function printOrSaveFeedbackPdf(
         }
       }, 1000);
     }
-  }, 250);
+  };
+
+  const wmImg = iframeDoc.querySelector('.pdf-watermark img') as HTMLImageElement | null;
+  if (wmImg && !wmImg.complete) {
+    wmImg.onload = () => setTimeout(triggerPrint, 80);
+    wmImg.onerror = () => setTimeout(triggerPrint, 80);
+    setTimeout(triggerPrint, 700);
+  } else {
+    setTimeout(triggerPrint, 250);
+  }
 }
 
 export default function FeedbackModal({

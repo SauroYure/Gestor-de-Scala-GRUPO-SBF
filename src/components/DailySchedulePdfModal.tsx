@@ -759,6 +759,10 @@ export default function DailySchedulePdfModal({
 
   const buildDailyPagesPdfHtml = (dates: string[]): string => {
     const issuedAt = format(new Date(), 'dd/MM/yyyy HH:mm', { locale: ptBR });
+    const watermarkUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/watermark-zephyra.jpg`
+        : '/watermark-zephyra.jpg';
     const titleSuffix =
       dates.length === 1
         ? dates[0]
@@ -912,9 +916,27 @@ export default function DailySchedulePdfModal({
       page-break-inside: avoid;
     }
     .sig-line { width: 230px; border-top: 1px solid #0f172a; padding-top: 4px; text-align: center; font-weight: 700; color: #0f172a; }
+    /* WATERMARK TEMPORÁRIA — ZEPHYRA */
+    .pdf-watermark {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    .pdf-watermark img {
+      width: 380px;
+      height: 380px;
+      object-fit: contain;
+      border-radius: 50%;
+      opacity: 0.085;
+    }
   </style>
 </head>
 <body>
+  <div class="pdf-watermark"><img src="${escapeHtml(watermarkUrl)}" alt="" /></div>
   ${pagesHtml}
 </body>
 </html>`;
@@ -923,6 +945,10 @@ export default function DailySchedulePdfModal({
   // --- CONSTRUIR HTML DO QUADRO SEMANAL (SEG A DOM — A4 PAISAGEM) ---
   const buildWeeklyGridPdfHtml = (): string => {
     const issuedAt = format(new Date(), 'dd/MM/yyyy HH:mm', { locale: ptBR });
+    const watermarkUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/watermark-zephyra.jpg`
+        : '/watermark-zephyra.jpg';
     const storeLabel = `${storeName || 'Loja Grupo SBF'}${storeCode ? ` (${storeCode})` : ''}`;
     const deptLabel = activeDepartment
       ? `${activeDepartment.name}${activeDepartment.leaderName ? ` • Liderança: ${activeDepartment.leaderName}` : ''}`
@@ -1174,9 +1200,27 @@ export default function DailySchedulePdfModal({
       page-break-inside: avoid;
     }
     .sig-line { width: 220px; border-top: 1px solid #0f172a; padding-top: 3px; text-align: center; font-weight: 700; color: #0f172a; }
+    /* WATERMARK TEMPORÁRIA — ZEPHYRA */
+    .pdf-watermark {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    .pdf-watermark img {
+      width: 380px;
+      height: 380px;
+      object-fit: contain;
+      border-radius: 50%;
+      opacity: 0.085;
+    }
   </style>
 </head>
 <body>
+  <div class="pdf-watermark"><img src="${escapeHtml(watermarkUrl)}" alt="" /></div>
   <div class="doc-header">
     <div>
       <div class="brand-tag">GRUPO SBF • ESCALA SEMANAL (SEGUNDA A DOMINGO)</div>
@@ -1257,7 +1301,10 @@ export default function DailySchedulePdfModal({
     doc.write(html);
     doc.close();
 
-    setTimeout(() => {
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
       try {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
@@ -1268,7 +1315,16 @@ export default function DailySchedulePdfModal({
           }
         }, 1200);
       }
-    }, 250);
+    };
+
+    const wmImg = doc.querySelector('.pdf-watermark img') as HTMLImageElement | null;
+    if (wmImg && !wmImg.complete) {
+      wmImg.onload = () => setTimeout(triggerPrint, 80);
+      wmImg.onerror = () => setTimeout(triggerPrint, 80);
+      setTimeout(triggerPrint, 700);
+    } else {
+      setTimeout(triggerPrint, 250);
+    }
   };
 
   const dayOptions = Array.from({ length: daysInMonth }, (_, i) => {

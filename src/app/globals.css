@@ -87,6 +87,11 @@ body {
   transform: scale(0.98);
 }
 
+/* Marca d'água temporária para impressão / PDF (oculta na tela) */
+.print-watermark-layer {
+  display: none;
+}
+
 /* Print Optimization for Scale Export (Quadro de Revezamento CLT) */
 @media print {
   @page {
@@ -115,6 +120,25 @@ body {
 
   .print-only {
     display: block !important;
+  }
+
+  /* Marca d'água quase transparente no fundo de todas as páginas impressas / PDF */
+  .print-watermark-layer {
+    display: flex !important;
+    position: fixed !important;
+    inset: 0 !important;
+    align-items: center !important;
+    justify-content: center !important;
+    pointer-events: none !important;
+    z-index: 9999 !important;
+  }
+
+  .print-watermark-layer img {
+    width: 390px !important;
+    height: 390px !important;
+    object-fit: contain !important;
+    border-radius: 50% !important;
+    opacity: 0.085 !important;
   }
 
   .schedule-table-container {
