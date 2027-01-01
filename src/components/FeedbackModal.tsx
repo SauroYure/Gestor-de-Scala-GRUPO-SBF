@@ -9,6 +9,7 @@ import {
   mergeFeedbacksWithLocalOverrides,
   saveLocalFeedbackOverride
 } from '@/lib/localShiftStore';
+import { getPdfWatermarkDataUrl } from '@/lib/pdfWatermark';
 import SignaturePad from '@/components/SignaturePad';
 import {
   X,
@@ -111,11 +112,12 @@ function getSignatureBadge(fb: FeedbackEntry): {
  * Gera um documento corporativo A4 Retrato profissional com todas as informações
  * e ambas as assinaturas digitais em um iframe isolado para Impressão / Salvar como PDF.
  */
-function printOrSaveFeedbackPdf(
+async function printOrSaveFeedbackPdf(
   fb: FeedbackEntry,
   storeName?: string,
   storeCode?: string
 ) {
+  const watermarkSrc = await getPdfWatermarkDataUrl(0.14);
   const resolvedStore = fb.storeName || storeName || 'Grupo SBF';
   const resolvedCode = fb.storeCode || storeCode || 'SBF';
   const sigBadge = getSignatureBadge(fb);
@@ -315,24 +317,26 @@ function printOrSaveFeedbackPdf(
     /* WATERMARK TEMPORÁRIA — ZEPHYRA */
     .pdf-watermark {
       position: fixed;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      top: 50%;
+      left: 50%;
+      width: 115mm;
+      height: 115mm;
+      margin-top: -57.5mm;
+      margin-left: -57.5mm;
       pointer-events: none;
       z-index: 9999;
     }
     .pdf-watermark img {
-      width: 390px;
-      height: 390px;
+      width: 100%;
+      height: 100%;
+      display: block;
       object-fit: contain;
       border-radius: 50%;
-      opacity: 0.085;
     }
   </style>
 </head>
 <body>
-  <div class="pdf-watermark"><img src="${escapeHtml(typeof window !== 'undefined' ? `${window.location.origin}/watermark-zephyra.jpg` : '/watermark-zephyra.jpg')}" alt="" /></div>
+  <div class="pdf-watermark"><img src="${escapeHtml(watermarkSrc)}" alt="" /></div>
   <div class="doc-header">
     <div>
       <span class="brand-pill">GRUPO SBF</span>
@@ -426,10 +430,12 @@ function printOrSaveFeedbackPdf(
 
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
+  iframe.style.left = '-9999px';
+  iframe.style.top = '0';
+  iframe.style.width = '1100px';
+  iframe.style.height = '1400px';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
   iframe.style.border = '0';
   document.body.appendChild(iframe);
 

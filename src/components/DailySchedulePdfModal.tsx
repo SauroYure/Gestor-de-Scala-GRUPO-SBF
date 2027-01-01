@@ -17,6 +17,7 @@ import {
   mergeEmployeesWithLocalOverrides,
   mergeShiftsWithLocalOverrides
 } from '@/lib/localShiftStore';
+import { getPdfWatermarkDataUrl } from '@/lib/pdfWatermark';
 import {
   X,
   Printer,
@@ -757,12 +758,8 @@ export default function DailySchedulePdfModal({
     `;
   };
 
-  const buildDailyPagesPdfHtml = (dates: string[]): string => {
+  const buildDailyPagesPdfHtml = (dates: string[], watermarkSrc: string): string => {
     const issuedAt = format(new Date(), 'dd/MM/yyyy HH:mm', { locale: ptBR });
-    const watermarkUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/watermark-zephyra.jpg`
-        : '/watermark-zephyra.jpg';
     const titleSuffix =
       dates.length === 1
         ? dates[0]
@@ -919,36 +916,34 @@ export default function DailySchedulePdfModal({
     /* WATERMARK TEMPORÁRIA — ZEPHYRA */
     .pdf-watermark {
       position: fixed;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      top: 50%;
+      left: 50%;
+      width: 115mm;
+      height: 115mm;
+      margin-top: -57.5mm;
+      margin-left: -57.5mm;
       pointer-events: none;
       z-index: 9999;
     }
     .pdf-watermark img {
-      width: 380px;
-      height: 380px;
+      width: 100%;
+      height: 100%;
+      display: block;
       object-fit: contain;
       border-radius: 50%;
-      opacity: 0.085;
     }
   </style>
 </head>
 <body>
-  <div class="pdf-watermark"><img src="${escapeHtml(watermarkUrl)}" alt="" /></div>
+  <div class="pdf-watermark"><img src="${escapeHtml(watermarkSrc)}" alt="" /></div>
   ${pagesHtml}
 </body>
 </html>`;
   };
 
   // --- CONSTRUIR HTML DO QUADRO SEMANAL (SEG A DOM — A4 PAISAGEM) ---
-  const buildWeeklyGridPdfHtml = (): string => {
+  const buildWeeklyGridPdfHtml = (watermarkSrc: string): string => {
     const issuedAt = format(new Date(), 'dd/MM/yyyy HH:mm', { locale: ptBR });
-    const watermarkUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/watermark-zephyra.jpg`
-        : '/watermark-zephyra.jpg';
     const storeLabel = `${storeName || 'Loja Grupo SBF'}${storeCode ? ` (${storeCode})` : ''}`;
     const deptLabel = activeDepartment
       ? `${activeDepartment.name}${activeDepartment.leaderName ? ` • Liderança: ${activeDepartment.leaderName}` : ''}`
@@ -1203,24 +1198,26 @@ export default function DailySchedulePdfModal({
     /* WATERMARK TEMPORÁRIA — ZEPHYRA */
     .pdf-watermark {
       position: fixed;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      top: 50%;
+      left: 50%;
+      width: 115mm;
+      height: 115mm;
+      margin-top: -57.5mm;
+      margin-left: -57.5mm;
       pointer-events: none;
       z-index: 9999;
     }
     .pdf-watermark img {
-      width: 380px;
-      height: 380px;
+      width: 100%;
+      height: 100%;
+      display: block;
       object-fit: contain;
       border-radius: 50%;
-      opacity: 0.085;
     }
   </style>
 </head>
 <body>
-  <div class="pdf-watermark"><img src="${escapeHtml(watermarkUrl)}" alt="" /></div>
+  <div class="pdf-watermark"><img src="${escapeHtml(watermarkSrc)}" alt="" /></div>
   <div class="doc-header">
     <div>
       <div class="brand-tag">GRUPO SBF • ESCALA SEMANAL (SEGUNDA A DOMINGO)</div>
@@ -1274,20 +1271,23 @@ export default function DailySchedulePdfModal({
 </html>`;
   };
 
-  const handlePrintOrSavePdf = () => {
+  const handlePrintOrSavePdf = async () => {
+    const watermarkSrc = await getPdfWatermarkDataUrl(0.14);
     const html =
       scopeMode === 'day'
-        ? buildDailyPagesPdfHtml([selectedDateStr])
+        ? buildDailyPagesPdfHtml([selectedDateStr], watermarkSrc)
         : weeklyLayout === 'daily_pages'
-        ? buildDailyPagesPdfHtml(effectiveWeekDates)
-        : buildWeeklyGridPdfHtml();
+        ? buildDailyPagesPdfHtml(effectiveWeekDates, watermarkSrc)
+        : buildWeeklyGridPdfHtml(watermarkSrc);
 
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '1100px';
+    iframe.style.height = '1400px';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
     iframe.style.border = '0';
     document.body.appendChild(iframe);
 
@@ -1313,15 +1313,15 @@ export default function DailySchedulePdfModal({
           if (iframe.parentNode) {
             iframe.parentNode.removeChild(iframe);
           }
-        }, 1200);
+        }, 1500);
       }
     };
 
     const wmImg = doc.querySelector('.pdf-watermark img') as HTMLImageElement | null;
     if (wmImg && !wmImg.complete) {
-      wmImg.onload = () => setTimeout(triggerPrint, 80);
-      wmImg.onerror = () => setTimeout(triggerPrint, 80);
-      setTimeout(triggerPrint, 700);
+      wmImg.onload = () => setTimeout(triggerPrint, 120);
+      wmImg.onerror = () => setTimeout(triggerPrint, 120);
+      setTimeout(triggerPrint, 800);
     } else {
       setTimeout(triggerPrint, 250);
     }

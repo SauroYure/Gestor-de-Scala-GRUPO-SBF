@@ -124,21 +124,25 @@ body {
 
   /* Marca d'água quase transparente no fundo de todas as páginas impressas / PDF */
   .print-watermark-layer {
-    display: flex !important;
+    display: block !important;
     position: fixed !important;
-    inset: 0 !important;
-    align-items: center !important;
-    justify-content: center !important;
+    top: 50% !important;
+    left: 50% !important;
+    width: 115mm !important;
+    height: 115mm !important;
+    margin-top: -57.5mm !important;
+    margin-left: -57.5mm !important;
     pointer-events: none !important;
     z-index: 9999 !important;
   }
 
   .print-watermark-layer img {
-    width: 390px !important;
-    height: 390px !important;
+    width: 100% !important;
+    height: 100% !important;
+    display: block !important;
     object-fit: contain !important;
     border-radius: 50% !important;
-    opacity: 0.085 !important;
+    opacity: 0.14 !important;
   }
 
   .schedule-table-container {
